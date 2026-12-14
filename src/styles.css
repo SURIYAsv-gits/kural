@@ -111,3 +111,11 @@ textarea:focus { outline: none; border-color: var(--red); }
 
 .foot { text-align: center; padding-top: 8px; }
 .foot a { color: var(--muted); font-size: 0.85rem; }
+.saved-banner.queued { background: #f5b82e; }
+.saved-banner.failed { background: var(--red); color: var(--white); }
+.saved-banner.failed .en { color: var(--white); }
+.saved-banner .small { font-weight: 500; font-size: 0.75rem; margin-top: 8px; }
+.retry {
+  margin-top: 10px; padding: 10px 18px; border-radius: 99px;
+  background: var(--white); color: var(--navy); font-weight: 700;
+}

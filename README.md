@@ -16,8 +16,11 @@ On the main screen (`/`) a person can:
    If the browser cannot do voice, there is a text box to type in.
 3. **Tap quick buttons:** Water rising, Injury, Elderly, Child, Need food (more than one is allowed).
 4. **Set how many people** need help with the − and + buttons.
-5. **Press "Send SOS".** For now the SOS is saved on the phone (in `localStorage`, key `kural_sos_list`)
-   and a summary card is shown.
+5. **Press "Send SOS".** The SOS is sent to **Firebase Firestore** (collection `sos`) so the control room
+   can see it. A backup copy is also kept on the phone (`localStorage`, key `kural_sos_list`).
+   - Green box "Sent to control room ✓" = it reached Firebase.
+   - Yellow box "Saved – will send when network returns" = no internet; it is queued on the phone and
+     sent automatically when the internet comes back.
 
 `/dashboard` is a placeholder for the control room (coming in Part 3).
 
@@ -29,11 +32,24 @@ KURAL is a **PWA** (Progressive Web App). After you open it once, it can be
 "installed" on the home screen and it opens even with no internet.
 Note: GPS works offline. Voice-to-text in Chrome needs internet, so offline users can type instead.
 
+## Firebase
+
+`src/firebase.js` holds the Firebase web config (this is public by design) and turns on
+Firestore **offline persistence**, so SOS messages are queued with no internet.
+
+Each SOS document in the `sos` collection has:
+`id`, `createdAt` (server time), `location {lat, lng}` or `null`, `peopleCount`, `needs` (list),
+`message`, `status: "new"`, `priority: "unknown"` (AI fills this in Part 4).
+
+**Security rules:** copy `firestore.rules` into Firebase Console → Firestore Database → Rules → Publish.
+They let anyone *create* a correctly shaped SOS, but only logged-in staff can *read* (control room, Part 3).
+
 ## Tech (all free)
 
 - React + Vite
 - React Router
 - vite-plugin-pwa (service worker + manifest)
+- Firebase Firestore (free Spark plan)
 - Hosting: Vercel (free plan)
 
 ## Run it on your computer
@@ -70,6 +86,8 @@ vite.config.js        Vite + PWA settings
 vercel.json           Vercel routing
 public/               app icons
 src/main.jsx          app start + routes
+src/firebase.js       Firebase setup + saveSOS()
+firestore.rules       Firestore security rules
 src/pages/SOS.jsx     victim SOS screen
 src/pages/Dashboard.jsx  control room placeholder
 src/styles.css        design (red #F0461E, navy #0F1A2A)
@@ -77,5 +95,5 @@ src/styles.css        design (red #F0461E, navy #0F1A2A)
 
 ## Next parts
 
-- Part 2: send SOS to a server / SMS when offline
+- Part 2: ✅ send SOS to Firebase (offline queue)
 - Part 3: control room dashboard with a map

@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /sos/{sosId} {
+      // Anyone (victims, no login) can CREATE a new SOS with the right shape.
+      allow create: if request.resource.data.id == sosId
+        && request.resource.data.status == 'new'
+        && request.resource.data.priority == 'unknown'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.peopleCount is int
+        && request.resource.data.peopleCount >= 1
+        && request.resource.data.peopleCount <= 999
+        && request.resource.data.needs is list
+        && request.resource.data.needs.size() <= 10
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 2000;
+
+      // Reading / updating is only for logged-in control room staff (Part 3).
+      allow read, update: if request.auth != null;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { saveSOS } from '../firebase.js'
 
 const NEEDS = [
   { id: 'water', ta: 'தண்ணீர் உயர்கிறது', en: 'Water rising', icon: '🌊' },
@@ -25,7 +26,7 @@ function Label({ ta, en }) {
 export default function SOS() {
   const [location, setLocation] = useState(null)
   const [locStatus, setLocStatus] = useState('idle') // idle | loading | ok | error
-  const [locError, setLocError] = useState('')
+  const [locError, setLocError] = useState(null) // { ta, en }
 
   const [text, setText] = useState('')
   const [interim, setInterim] = useState('')
@@ -36,6 +37,9 @@ export default function SOS() {
   const [needs, setNeeds] = useState([])
   const [people, setPeople] = useState(1)
   const [saved, setSaved] = useState(null)
+  const [sendState, setSendState] = useState('idle') // sending | sent | error
+  const [sendError, setSendError] = useState('')
+  const unsubRef = useRef(null)
   const [online, setOnline] = useState(navigator.onLine)
 
   useEffect(() => {
@@ -47,17 +51,24 @@ export default function SOS() {
       window.removeEventListener('online', on)
       window.removeEventListener('offline', off)
       recRef.current?.abort()
+      unsubRef.current?.()
     }
   }, [])
 
+  function locFail(ta, en) {
+    setLocStatus('error')
+    setLocError({ ta, en })
+  }
+
   function getLocation() {
+    if (!window.isSecureContext) {
+      return locFail('பாதுகாப்பான இணைப்பு தேவை', 'GPS needs a secure (https) link. Open the https:// address.')
+    }
     if (!('geolocation' in navigator)) {
-      setLocStatus('error')
-      setLocError('GPS not supported on this device')
-      return
+      return locFail('இந்த கைபேசியில் GPS இல்லை', 'This device/browser does not support GPS.')
     }
     setLocStatus('loading')
-    setLocError('')
+    setLocError(null)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocation({
@@ -68,14 +79,26 @@ export default function SOS() {
         setLocStatus('ok')
       },
       (err) => {
-        setLocStatus('error')
-        setLocError(
-          err.code === 1
-            ? 'Location permission denied. Please allow location.'
-            : 'Could not get location. Try again outside / near a window.'
-        )
+        if (err.code === 1) {
+          locFail(
+            'இட அனுமதி மறுக்கப்பட்டது',
+            'Location permission was denied. Tap the lock icon near the address bar → Location → Allow, then press SOS again.'
+          )
+        } else if (err.code === 2) {
+          locFail(
+            'இடம் கிடைக்கவில்லை',
+            'Location unavailable. Turn ON your phone\'s Location/GPS in settings, then press SOS again.'
+          )
+        } else if (err.code === 3) {
+          locFail(
+            'நேரம் முடிந்தது – மீண்டும் முயலவும்',
+            'GPS took too long. Move outside or near a window and press SOS again.'
+          )
+        } else {
+          locFail('இடம் கிடைக்கவில்லை', 'Could not get location: ' + err.message)
+        }
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }
     )
   }
 
@@ -122,28 +145,62 @@ export default function SOS() {
     setNeeds((prev) => (prev.includes(id) ? prev.filter((n) => n !== id) : [...prev, id]))
   }
 
+  function updateLocal(id, patch) {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
+      const i = list.findIndex((x) => x.id === id)
+      if (i >= 0) {
+        list[i] = { ...list[i], ...patch }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   function sendSOS() {
     const sos = {
-      id: 'SOS-' + Date.now(),
+      id: 'SOS-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
       createdAt: new Date().toISOString(),
       location,
       message: text.trim(),
       needs,
       people,
-      status: 'saved_offline'
+      status: 'queued'
     }
+
+    // 1. Backup copy on the phone
     try {
       const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
       list.push(sos)
       localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-      setSaved(sos)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch {
-      alert('Could not save SOS on this device.')
+      /* storage full / blocked – Firebase still has its own offline queue */
     }
+
+    // 2. Firebase (queued offline automatically, sent when network returns)
+    setSendState('sending')
+    setSendError('')
+    unsubRef.current?.()
+    unsubRef.current = saveSOS(sos, {
+      onSent: () => {
+        setSendState('sent')
+        updateLocal(sos.id, { status: 'sent' })
+      },
+      onError: (err) => {
+        setSendState('error')
+        setSendError(err.code || err.message)
+        updateLocal(sos.id, { status: 'error' })
+      }
+    })
+
+    setSaved(sos)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   function reset() {
+    unsubRef.current?.()
+    setSendState('idle')
     setSaved(null)
     setText('')
     setNeeds([])
@@ -153,10 +210,33 @@ export default function SOS() {
   if (saved) {
     return (
       <main className="page">
-        <div className="saved-banner">
-          <div className="tick">✓</div>
-          <Label ta="SOS சேமிக்கப்பட்டது" en="SOS saved" />
-        </div>
+        {sendState === 'sent' && (
+          <div className="saved-banner sent" role="status">
+            <div className="tick">✓</div>
+            <Label ta="கட்டுப்பாட்டு அறைக்கு அனுப்பப்பட்டது ✓" en="Sent to control room ✓" />
+          </div>
+        )}
+        {sendState === 'sending' && (
+          <div className="saved-banner queued" role="status">
+            <div className="tick">{online ? '⏳' : '📶'}</div>
+            {online ? (
+              <Label ta="அனுப்பப்படுகிறது…" en="Sending to control room…" />
+            ) : (
+              <Label
+                ta="சேமிக்கப்பட்டது – இணையம் வந்ததும் அனுப்பப்படும்"
+                en="Saved – will send when network returns"
+              />
+            )}
+            <span className="en small">Keep this app open if you can. இந்த செயலியை திறந்தே வைக்கவும்.</span>
+          </div>
+        )}
+        {sendState === 'error' && (
+          <div className="saved-banner failed" role="alert">
+            <div className="tick">!</div>
+            <Label ta="அனுப்ப முடியவில்லை – கைபேசியில் சேமிக்கப்பட்டது" en="Could not send – saved on this phone" />
+            <span className="en small">Error: {sendError}. Please call 112.</span>
+          </div>
+        )}
         <section className="card summary">
           <h2>
             <Label ta="சுருக்கம்" en="Summary" />
@@ -225,8 +305,11 @@ export default function SOS() {
           )}
           {locStatus === 'error' && (
             <>
-              <span className="ta err">இடம் கிடைக்கவில்லை</span>
-              <span className="en err">{locError}</span>
+              <span className="ta err">⚠️ {locError?.ta}</span>
+              <span className="en err">{locError?.en}</span>
+              <button className="retry" onClick={getLocation}>
+                மீண்டும் முயல் · Try again
+              </button>
             </>
           )}
         </div>
