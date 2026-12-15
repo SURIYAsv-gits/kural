@@ -118,3 +118,17 @@ export function assignTeam(docId, team) {
 export function markRescued(docId) {
   return updateDoc(doc(db, 'sos', docId), { status: 'rescued', rescuedAt: serverTimestamp() })
 }
+
+/** Save a triage result (from AI or rules) onto the SOS document. */
+export function saveTriage(docId, t) {
+  return updateDoc(doc(db, 'sos', docId), {
+    priority: t.priority,
+    people: t.people,
+    vulnerable: t.vulnerable || [],
+    danger: t.danger || '',
+    summary_en: t.summary_en || '',
+    summary_ta: t.summary_ta || '',
+    prioritySource: t.source,
+    triagedAt: serverTimestamp()
+  })
+}

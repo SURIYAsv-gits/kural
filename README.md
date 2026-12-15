@@ -22,14 +22,36 @@ On the main screen (`/`) a person can:
    - Yellow box "Saved – will send when network returns" = no internet; it is queued on the phone and
      sent automatically when the internet comes back.
 
+## AI priority (`/api/triage`)
+
+Every SOS gets a priority: **critical, high, medium or low**, plus people count, vulnerable people,
+main danger, and a short summary in English and Tamil. The AI understands Tamil, Tanglish and English.
+
+It is a Vercel serverless function (`api/triage.js`) with backups, so it never fails:
+
+1. **Gemini** (native REST API, model `gemini-3.1-flash-lite`, JSON output), 5-second limit
+2. **Groq** (model `openai/gpt-oss-20b`), 5-second limit, if Gemini fails or is slow
+3. **Keyword rules** in Tamil + Tanglish + English (`shared/triageRules.js`) if both fail
+
+On the phone: after "Send SOS", the app calls `/api/triage` and saves the result on the SOS document
+(`priority`, `people`, `vulnerable`, `danger`, `summary_en`, `summary_ta`, `prioritySource`).
+**With no internet**, the keyword rules run on the phone straight away, and the AI runs later by itself
+when the internet comes back.
+
+**Keys:** set `GEMINI_API_KEY` and `GROQ_API_KEY` in Vercel → Project → Settings → Environment Variables.
+They are only used on the server, never in the app code. Optional: `GEMINI_MODEL`, `GROQ_MODEL` to change models.
+For local testing, put them in a `.env.local` file (it is not committed) and run `npm run dev`.
+
 ## Control room (`/dashboard`)
 
 - **Live list** of every SOS from Firestore. New SOS appear by themselves, no refresh needed.
 - **Map** (Leaflet + OpenStreetMap, centred on Tamil Nadu). One pin per SOS with a location.
-  Pin colour = priority: red = critical, orange = high, yellow = medium, grey = unknown, green = rescued.
+  Pin colour = priority: red = critical, orange = high, yellow = medium, blue = low, grey = not checked yet,
+  green = rescued.
   Click a pin to highlight its card. Click a card to zoom to its pin.
 - **Cards** are sorted by priority first, then the person waiting longest. Each card shows priority, people,
-  needs, message and how long they have been waiting.
+  needs, AI summary (English + Tamil), message and how long they have been waiting.
+  A tag shows who set the priority: "AI: Gemini", "AI: Groq" or "Rules". "Re-check with AI" runs it again.
 - **Assign team** (Boat team / Ambulance / Rescue team) saves `status: "assigned"` and `team`.
   **Rescued** saves `status: "rescued"`; rescued cards turn green and move to the bottom.
 - **Top bar:** New / Assigned / Rescued counts, a filter, and a "Hide TEST records" switch.
@@ -107,10 +129,15 @@ src/pages/SOS.jsx     victim SOS screen
 src/pages/Dashboard.jsx  control room (map + live list)
 src/pages/dashboard.css  control room design
 src/needs.js          the 5 quick needs (shared)
+src/triage.js         calls /api/triage, offline rules + retry
+api/triage.js         Vercel function: Gemini → Groq → rules
+shared/triageRules.js Tamil/Tanglish/English keyword rules
 src/styles.css        design (red #F0461E, navy #0F1A2A)
 ```
 
 ## Next parts
+
+- Part 4: ✅ AI priority with Gemini → Groq → rules backup
 
 - Part 2: ✅ send SOS to Firebase (offline queue)
 - Part 3: ✅ control room dashboard with a map

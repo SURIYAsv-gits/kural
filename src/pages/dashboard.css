@@ -109,3 +109,23 @@
 .card-err { margin-top: 8px; color: #ff9b85; font-size: 0.8rem; }
 
 .leaflet-container { font: inherit; }
+
+/* Part 4: AI triage */
+.low, .pin-low, .badge-low { background: #3b82c4; }
+.ai { margin-top: 8px; padding: 8px 10px; background: rgba(255,255,255,0.05); border-left: 3px solid var(--red); border-radius: 6px; }
+.ai p { margin: 0; }
+.ai-en { font-weight: 700; font-size: 0.95rem; line-height: 1.35; }
+.ai-ta { font-size: 0.82rem; color: var(--muted); margin-top: 3px !important; line-height: 1.4; }
+.ai-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.danger, .vuln { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
+.danger { background: rgba(240,70,30,0.2); color: #ffb09d; }
+.vuln { background: rgba(245,184,46,0.18); color: #f5d27a; }
+.msg { color: var(--muted); font-size: 0.88rem !important; }
+.ai-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.src { font-size: 0.7rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: var(--navy); border: 1px solid var(--navy-3); color: var(--muted); }
+.src-gemini { color: #8ab4ff; border-color: #3a5a99; }
+.src-groq { color: #ffb36b; border-color: #8a5a2a; }
+.src-rules { color: #c9d1dd; }
+.recheck { margin-left: auto; background: transparent; color: var(--muted); border: 1px solid var(--navy-3); border-radius: 8px; padding: 4px 10px; font-size: 0.75rem; font-weight: 700; }
+.recheck:hover:not(:disabled) { color: #fff; border-color: var(--muted); }
+.recheck:disabled { opacity: 0.6; cursor: wait; }

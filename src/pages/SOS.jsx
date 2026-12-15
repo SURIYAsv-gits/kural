@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { saveSOS } from '../firebase.js'
 import { NEEDS } from '../needs.js'
+import { triageAfterSave } from '../triage.js'
 
 
 const STORAGE_KEY = 'kural_sos_list'
@@ -187,6 +188,9 @@ export default function SOS() {
         updateLocal(sos.id, { status: 'error' })
       }
     })
+
+    // 3. Priority: AI when online, keyword rules on the phone when offline
+    triageAfterSave(sos).catch(() => {})
 
     setSaved(sos)
     window.scrollTo({ top: 0, behavior: 'smooth' })

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { watchAllSOS, assignTeam, markRescued } from '../firebase.js'
+import { watchAllSOS, assignTeam, markRescued, saveTriage } from '../firebase.js'
+import { fetchAITriage } from '../triage.js'
+import { triageByRules } from '../../shared/triageRules.js'
 import { NEEDS } from '../needs.js'
 import './dashboard.css'
 
@@ -10,7 +12,8 @@ const PRIORITY = {
   critical: { rank: 0, en: 'Critical', ta: 'மிக அவசரம்' },
   high: { rank: 1, en: 'High', ta: 'அவசரம்' },
   medium: { rank: 2, en: 'Medium', ta: 'நடுத்தரம்' },
-  unknown: { rank: 3, en: 'Unknown', ta: 'தெரியவில்லை' }
+  low: { rank: 3, en: 'Low', ta: 'குறைவு' },
+  unknown: { rank: 4, en: 'Unknown', ta: 'தெரியவில்லை' }
 }
 const prio = (p) => (PRIORITY[p] ? p : 'unknown')
 
@@ -26,6 +29,12 @@ const STATUS = {
   rescued: { en: 'Rescued', ta: 'மீட்கப்பட்டது' }
 }
 const stat = (s) => (STATUS[s] ? s : 'new')
+
+const SOURCE = { gemini: 'AI: Gemini', groq: 'AI: Groq', rules: 'Rules' }
+const VULN = {
+  child: '🧒 Child', infant: '👶 Infant', elderly: '🧓 Elderly', pregnant: '🤰 Pregnant',
+  disabled: '♿ Disabled', injured: '🩹 Injured', sick: '🤒 Sick'
+}
 
 const TN_CENTER = [11.1271, 78.6569]
 
@@ -202,6 +211,7 @@ export default function Dashboard() {
             <span><i className="dot critical" />Critical</span>
             <span><i className="dot high" />High</span>
             <span><i className="dot medium" />Medium</span>
+            <span><i className="dot low" />Low</span>
             <span><i className="dot unknown" />Unknown</span>
             <span><i className="dot rescued" />Rescued</span>
           </div>
@@ -255,7 +265,28 @@ function SOSCard({ s, now, selected, onSelect }) {
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [checking, setChecking] = useState(false)
   const p = prio(s.priority)
+
+  async function recheck() {
+    setChecking(true)
+    setErr('')
+    const input = { message: s.message, needs: s.needs, peopleCount: s.peopleCount }
+    let result
+    try {
+      result = await fetchAITriage(input)
+    } catch {
+      result = triageByRules(input)
+      setErr('AI server not reachable – used keyword rules.')
+    }
+    try {
+      await saveTriage(s.docId, result)
+    } catch (e) {
+      setErr(e.code === 'permission-denied' ? 'Not allowed by Firestore rules (login needed).' : e.message)
+    } finally {
+      setChecking(false)
+    }
+  }
   const st = stat(s.status)
 
   async function run(fn) {
@@ -307,7 +338,34 @@ function SOSCard({ s, now, selected, onSelect }) {
         </div>
       )}
 
+      {(s.summary_en || s.summary_ta) && (
+        <div className="ai">
+          {s.summary_en && <p className="ai-en">{s.summary_en}</p>}
+          {s.summary_ta && <p className="ai-ta">{s.summary_ta}</p>}
+          {(s.danger && s.danger !== 'Not clear') || s.vulnerable?.length ? (
+            <div className="ai-tags">
+              {s.danger && s.danger !== 'Not clear' && <span className="danger">⚠️ {s.danger}</span>}
+              {(s.vulnerable || []).map((v) => (
+                <span key={v} className="vuln">{VULN[v] || v}</span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )}
+
       {s.message && <p className="msg">“{s.message}”</p>}
+
+      <div className="ai-row" onClick={(e) => e.stopPropagation()}>
+        {s.prioritySource ? (
+          <span className={'src src-' + s.prioritySource}>{SOURCE[s.prioritySource] || s.prioritySource}</span>
+        ) : (
+          <span className="src">Not checked yet</span>
+        )}
+        {s.people && s.people !== s.peopleCount && <span className="src">AI count: {s.people}</span>}
+        <button className="recheck" onClick={recheck} disabled={checking}>
+          {checking ? 'Checking…' : '↻ Re-check with AI'}
+        </button>
+      </div>
 
       {st === 'assigned' && s.team && (
         <div className="team">
