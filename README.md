@@ -42,6 +42,28 @@ when the internet comes back.
 They are only used on the server, never in the app code. Optional: `GEMINI_MODEL`, `GROQ_MODEL` to change models.
 For local testing, put them in a `.env.local` file (it is not committed) and run `npm run dev`.
 
+**Empty SOS:** if there is no message and no quick button, the priority is set to **medium** (never low) and the
+dashboard card shows **"📞 No details – call back"**. Unclear messages are also never marked low.
+
+## Follow-up questions + live status (victim's phone)
+
+After "Send SOS":
+
+- The phone calls **`/api/followup`** (Gemini → Groq → fixed questions, same keys as `/api/triage`).
+  It returns **at most 2** short questions in Tamil (with English below), only about missing information:
+  how many people, anyone injured, water level, a nearby landmark (asked first when there is no GPS).
+- Questions are **read aloud in Tamil** (browser `speechSynthesis`, `ta-IN`) when the phone has a Tamil voice;
+  otherwise they are only shown.
+- The person answers by **tapping a quick answer**, **speaking** (Tamil mic) or **typing**, or taps **Skip**.
+- Answers are saved on the SOS document (`followUps` list) and the priority is checked again with them.
+  With no internet, fixed questions are used and everything is sent when the network returns.
+- A big **live status card** follows the SOS in real time:
+  new → "கட்டுப்பாட்டு அறைக்கு கிடைத்தது / Received by control room",
+  assigned → "🚤 படகு குழு வருகிறது / Boat team is on the way",
+  rescued → "✅ மீட்கப்பட்டது / Rescued".
+- The last SOS id is remembered on the phone (`kural_last_sos`), so reopening the app shows its status.
+  "New SOS" starts a fresh one.
+
 ## Control room (`/dashboard`)
 
 - **Live list** of every SOS from Firestore. New SOS appear by themselves, no refresh needed.
@@ -52,6 +74,7 @@ For local testing, put them in a `.env.local` file (it is not committed) and run
 - **Cards** are sorted by priority first, then the person waiting longest. Each card shows priority, people,
   needs, AI summary (English + Tamil), message and how long they have been waiting.
   A tag shows who set the priority: "AI: Gemini", "AI: Groq" or "Rules". "Re-check with AI" runs it again.
+  The victim's follow-up answers are shown on the card.
 - **Assign team** (Boat team / Ambulance / Rescue team) saves `status: "assigned"` and `team`.
   **Rescued** saves `status: "rescued"`; rescued cards turn green and move to the bottom.
 - **Top bar:** New / Assigned / Rescued counts, a filter, and a "Hide TEST records" switch.
@@ -131,6 +154,15 @@ src/pages/dashboard.css  control room design
 src/needs.js          the 5 quick needs (shared)
 src/triage.js         calls /api/triage, offline rules + retry
 api/triage.js         Vercel function: Gemini → Groq → rules
+api/followup.js       Vercel function: follow-up questions (Gemini → Groq → fixed)
+api/_ai.js            shared Gemini/Groq code (not an endpoint)
+shared/followupFixed.js  question topics, quick answers, fixed questions
+shared/sosInput.js    input cleaning + empty-SOS check
+src/components/AfterSend.jsx  live status card + follow-up questions
+src/useTamilVoice.js  Tamil voice-to-text hook
+src/speak.js          speak Tamil aloud
+src/localSOS.js       phone backup + last SOS id
+src/teams.js          rescue team names
 shared/triageRules.js Tamil/Tanglish/English keyword rules
 src/styles.css        design (red #F0461E, navy #0F1A2A)
 ```
@@ -138,6 +170,7 @@ src/styles.css        design (red #F0461E, navy #0F1A2A)
 ## Next parts
 
 - Part 4: ✅ AI priority with Gemini → Groq → rules backup
+- Part 5: ✅ AI follow-up questions + live status for the victim
 
 - Part 2: ✅ send SOS to Firebase (offline queue)
 - Part 3: ✅ control room dashboard with a map

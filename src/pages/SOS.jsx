@@ -1,22 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { saveSOS } from '../firebase.js'
 import { NEEDS } from '../needs.js'
 import { triageAfterSave } from '../triage.js'
-
-
-const STORAGE_KEY = 'kural_sos_list'
-const SpeechRecognition =
-  typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition)
-
-function Label({ ta, en }) {
-  return (
-    <>
-      <span className="ta">{ta}</span>
-      <span className="en">{en}</span>
-    </>
-  )
-}
+import { addLocal, updateLocal, setLastId, clearLastId, getLastSOS } from '../localSOS.js'
+import { useTamilVoice } from '../useTamilVoice.js'
+import { Label } from '../components/Label.jsx'
+import AfterSend from '../components/AfterSend.jsx'
 
 export default function SOS() {
   const [location, setLocation] = useState(null)
@@ -24,15 +14,16 @@ export default function SOS() {
   const [locError, setLocError] = useState(null) // { ta, en }
 
   const [text, setText] = useState('')
-  const [interim, setInterim] = useState('')
-  const [listening, setListening] = useState(false)
-  const [voiceError, setVoiceError] = useState('')
-  const recRef = useRef(null)
+  const voice = useTamilVoice((t) => setText((prev) => (prev + ' ' + t).trim()))
 
   const [needs, setNeeds] = useState([])
   const [people, setPeople] = useState(1)
-  const [saved, setSaved] = useState(null)
-  const [sendState, setSendState] = useState('idle') // sending | sent | error
+  // reopening the app shows the last SOS and its live status
+  const [saved, setSaved] = useState(() => getLastSOS())
+  const [sendState, setSendState] = useState(() => {
+    const last = getLastSOS()
+    return !last ? 'idle' : last.status === 'sent' ? 'sent' : last.status === 'error' ? 'error' : 'sending'
+  }) // sending | sent | error
   const [sendError, setSendError] = useState('')
   const unsubRef = useRef(null)
   const [online, setOnline] = useState(navigator.onLine)
@@ -45,7 +36,6 @@ export default function SOS() {
     return () => {
       window.removeEventListener('online', on)
       window.removeEventListener('offline', off)
-      recRef.current?.abort()
       unsubRef.current?.()
     }
   }, [])
@@ -97,60 +87,8 @@ export default function SOS() {
     )
   }
 
-  function toggleVoice() {
-    if (listening) {
-      recRef.current?.stop()
-      return
-    }
-    const rec = new SpeechRecognition()
-    rec.lang = 'ta-IN'
-    rec.interimResults = true
-    rec.continuous = true
-    rec.onresult = (e) => {
-      let finalText = ''
-      let interimText = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript
-        if (e.results[i].isFinal) finalText += t + ' '
-        else interimText += t
-      }
-      if (finalText) setText((prev) => (prev + ' ' + finalText).trim())
-      setInterim(interimText)
-    }
-    rec.onerror = (e) => {
-      setVoiceError(
-        e.error === 'not-allowed'
-          ? 'Microphone permission denied. Please type below.'
-          : e.error === 'network'
-          ? 'Voice needs internet. Please type below.'
-          : 'Voice error: ' + e.error + '. Please type below.'
-      )
-    }
-    rec.onend = () => {
-      setListening(false)
-      setInterim('')
-    }
-    recRef.current = rec
-    setVoiceError('')
-    rec.start()
-    setListening(true)
-  }
-
   function toggleNeed(id) {
     setNeeds((prev) => (prev.includes(id) ? prev.filter((n) => n !== id) : [...prev, id]))
-  }
-
-  function updateLocal(id, patch) {
-    try {
-      const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
-      const i = list.findIndex((x) => x.id === id)
-      if (i >= 0) {
-        list[i] = { ...list[i], ...patch }
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-      }
-    } catch {
-      /* ignore */
-    }
   }
 
   function sendSOS() {
@@ -164,14 +102,10 @@ export default function SOS() {
       status: 'queued'
     }
 
-    // 1. Backup copy on the phone
-    try {
-      const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
-      list.push(sos)
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-    } catch {
-      /* storage full / blocked – Firebase still has its own offline queue */
-    }
+    // 1. Backup copy on the phone (+ remember it as the last SOS)
+    voice.stop()
+    addLocal(sos)
+    setLastId(sos.id)
 
     // 2. Firebase (queued offline automatically, sent when network returns)
     setSendState('sending')
@@ -196,8 +130,14 @@ export default function SOS() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const onConfirmed = useCallback(() => {
+    setSendState('sent')
+    if (saved) updateLocal(saved.id, { status: 'sent' })
+  }, [saved])
+
   function reset() {
     unsubRef.current?.()
+    clearLastId()
     setSendState('idle')
     setSaved(null)
     setText('')
@@ -207,65 +147,14 @@ export default function SOS() {
 
   if (saved) {
     return (
-      <main className="page">
-        {sendState === 'sent' && (
-          <div className="saved-banner sent" role="status">
-            <div className="tick">✓</div>
-            <Label ta="கட்டுப்பாட்டு அறைக்கு அனுப்பப்பட்டது ✓" en="Sent to control room ✓" />
-          </div>
-        )}
-        {sendState === 'sending' && (
-          <div className="saved-banner queued" role="status">
-            <div className="tick">{online ? '⏳' : '📶'}</div>
-            {online ? (
-              <Label ta="அனுப்பப்படுகிறது…" en="Sending to control room…" />
-            ) : (
-              <Label
-                ta="சேமிக்கப்பட்டது – இணையம் வந்ததும் அனுப்பப்படும்"
-                en="Saved – will send when network returns"
-              />
-            )}
-            <span className="en small">Keep this app open if you can. இந்த செயலியை திறந்தே வைக்கவும்.</span>
-          </div>
-        )}
-        {sendState === 'error' && (
-          <div className="saved-banner failed" role="alert">
-            <div className="tick">!</div>
-            <Label ta="அனுப்ப முடியவில்லை – கைபேசியில் சேமிக்கப்பட்டது" en="Could not send – saved on this phone" />
-            <span className="en small">Error: {sendError}. Please call 112.</span>
-          </div>
-        )}
-        <section className="card summary">
-          <h2>
-            <Label ta="சுருக்கம்" en="Summary" />
-          </h2>
-          <Row ta="எண்" en="ID" value={saved.id} />
-          <Row ta="நேரம்" en="Time" value={new Date(saved.createdAt).toLocaleString('en-IN')} />
-          <Row
-            ta="இடம்"
-            en="Location"
-            value={
-              saved.location
-                ? `${saved.location.lat.toFixed(5)}, ${saved.location.lng.toFixed(5)} (±${saved.location.accuracy} m)`
-                : 'Not available'
-            }
-          />
-          <Row ta="நபர்கள்" en="People" value={saved.people} />
-          <Row
-            ta="தேவைகள்"
-            en="Needs"
-            value={
-              saved.needs.length
-                ? saved.needs.map((id) => NEEDS.find((n) => n.id === id)).map((n) => `${n.icon} ${n.ta}`).join(', ')
-                : '—'
-            }
-          />
-          <Row ta="செய்தி" en="Message" value={saved.message || '—'} />
-        </section>
-        <button className="btn ghost" onClick={reset}>
-          <Label ta="புதிய SOS" en="New SOS" />
-        </button>
-      </main>
+      <AfterSend
+        saved={saved}
+        sendState={sendState}
+        sendError={sendError}
+        online={online}
+        onConfirmed={onConfirmed}
+        onNew={reset}
+      />
     )
   }
 
@@ -318,19 +207,19 @@ export default function SOS() {
         <h2>
           <Label ta="உங்கள் நிலையை சொல்லுங்கள்" en="Tell us what happened" />
         </h2>
-        {SpeechRecognition && (
-          <button className={'btn mic ' + (listening ? 'listening' : '')} onClick={toggleVoice}>
-            <span className="mic-icon">{listening ? '⏹' : '🎤'}</span>
-            {listening ? (
+        {voice.supported && (
+          <button className={'btn mic ' + (voice.listening ? 'listening' : '')} onClick={voice.toggle}>
+            <span className="mic-icon">{voice.listening ? '⏹' : '🎤'}</span>
+            {voice.listening ? (
               <Label ta="நிறுத்து" en="Stop listening" />
             ) : (
               <Label ta="தமிழில் பேசுங்கள்" en="Speak in Tamil" />
             )}
           </button>
         )}
-        {listening && interim && <p className="interim">{interim}</p>}
-        {voiceError && <p className="en err">{voiceError}</p>}
-        {!SpeechRecognition && (
+        {voice.listening && voice.interim && <p className="interim">{voice.interim}</p>}
+        {voice.error && <p className="en err">{voice.error}</p>}
+        {!voice.supported && (
           <p className="en">Voice input is not supported in this browser. Please type.</p>
         )}
         <textarea
@@ -389,16 +278,5 @@ export default function SOS() {
         <Link to="/dashboard">Control room →</Link>
       </footer>
     </main>
-  )
-}
-
-function Row({ ta, en, value }) {
-  return (
-    <div className="row">
-      <div className="row-label">
-        <Label ta={ta} en={en} />
-      </div>
-      <div className="row-value">{value}</div>
-    </div>
   )
 }

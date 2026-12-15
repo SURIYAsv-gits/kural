@@ -6,6 +6,7 @@ import { watchAllSOS, assignTeam, markRescued, saveTriage } from '../firebase.js
 import { fetchAITriage } from '../triage.js'
 import { triageByRules } from '../../shared/triageRules.js'
 import { NEEDS } from '../needs.js'
+import { TEAMS } from '../teams.js'
 import './dashboard.css'
 
 const PRIORITY = {
@@ -17,11 +18,6 @@ const PRIORITY = {
 }
 const prio = (p) => (PRIORITY[p] ? p : 'unknown')
 
-const TEAMS = [
-  { id: 'Boat team', ta: 'படகு குழு', icon: '🚤' },
-  { id: 'Ambulance', ta: 'ஆம்புலன்ஸ்', icon: '🚑' },
-  { id: 'Rescue team', ta: 'மீட்பு குழு', icon: '🦺' }
-]
 
 const STATUS = {
   new: { en: 'New', ta: 'புதியது' },
@@ -271,7 +267,7 @@ function SOSCard({ s, now, selected, onSelect }) {
   async function recheck() {
     setChecking(true)
     setErr('')
-    const input = { message: s.message, needs: s.needs, peopleCount: s.peopleCount }
+    const input = { message: s.message, needs: s.needs, peopleCount: s.peopleCount, followUps: s.followUps || [] }
     let result
     try {
       result = await fetchAITriage(input)
@@ -338,7 +334,11 @@ function SOSCard({ s, now, selected, onSelect }) {
         </div>
       )}
 
-      {(s.summary_en || s.summary_ta) && (
+      {s.noDetails && (
+        <div className="nodetails">📞 No details – call back <span className="ta-sm">விவரம் இல்லை – திரும்ப அழைக்கவும்</span></div>
+      )}
+
+      {(s.summary_en || s.summary_ta) && !s.noDetails && (
         <div className="ai">
           {s.summary_en && <p className="ai-en">{s.summary_en}</p>}
           {s.summary_ta && <p className="ai-ta">{s.summary_ta}</p>}
@@ -354,6 +354,16 @@ function SOSCard({ s, now, selected, onSelect }) {
       )}
 
       {s.message && <p className="msg">“{s.message}”</p>}
+
+      {s.followUps?.length > 0 && (
+        <ul className="fups">
+          {s.followUps.map((f, i) => (
+            <li key={i}>
+              <span className="fq">{f.q_en}</span> <b>{f.answer}</b>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className="ai-row" onClick={(e) => e.stopPropagation()}>
         {s.prioritySource ? (

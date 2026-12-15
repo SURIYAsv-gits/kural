@@ -12,7 +12,8 @@ import {
   collection,
   query,
   orderBy,
-  updateDoc
+  updateDoc,
+  arrayUnion
 } from 'firebase/firestore'
 
 const firebaseConfig = {
@@ -129,6 +130,27 @@ export function saveTriage(docId, t) {
     summary_en: t.summary_en || '',
     summary_ta: t.summary_ta || '',
     prioritySource: t.source,
+    noDetails: t.noDetails === true,
     triagedAt: serverTimestamp()
   })
+}
+
+/** Victim's phone: watch its own SOS document live. Returns unsubscribe. */
+export function watchSOS(docId, onChange) {
+  return onSnapshot(
+    doc(db, 'sos', docId),
+    { includeMetadataChanges: true },
+    (snap) =>
+      onChange({
+        exists: snap.exists(),
+        data: snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null,
+        confirmed: snap.exists() && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites
+      }),
+    () => onChange({ exists: false, data: null, confirmed: false, error: true })
+  )
+}
+
+/** Add the victim's follow-up answers to the SOS document. */
+export function saveFollowUps(docId, answers) {
+  return updateDoc(doc(db, 'sos', docId), { followUps: arrayUnion(...answers) })
 }

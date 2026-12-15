@@ -2,14 +2,18 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// Serves /api/triage during `npm run dev` (on Vercel the real function in /api is used).
+// Serves /api/triage and /api/followup during `npm run dev`
+// (on Vercel the real functions in /api are used).
 // Keys can be put in a local .env.local file (never committed).
+const LOCAL_API = ['triage', 'followup']
 function localApi() {
   return {
     name: 'kural-local-api',
     configureServer(server) {
-      server.middlewares.use('/api/triage', async (req, res) => {
-        const mod = await server.ssrLoadModule('/api/triage.js')
+      server.middlewares.use('/api', async (req, res, next) => {
+        const name = (req.url || '').split('?')[0].replace(/^\/+|\/+$/g, '')
+        if (!LOCAL_API.includes(name)) return next()
+        const mod = await server.ssrLoadModule(`/api/${name}.js`)
         return mod.default(req, res)
       })
     }

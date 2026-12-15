@@ -1,6 +1,7 @@
 // Keyword-based triage. Used as the last backup on the server, and on the
 // phone when there is no internet. Understands Tamil, Tanglish and English.
 // No dependencies, so it runs in the browser and in the Vercel function.
+import { cleanInput, isEmptySOS } from './sosInput.js'
 
 const CRITICAL = [
   // Tamil
@@ -13,7 +14,9 @@ const CRITICAL = [
   // English
   'breath', 'not breathing', 'cant breathe', "can't breathe", 'blood', 'bleeding', 'unconscious',
   'fainted', 'chest pain', 'heart attack', 'drown', 'dying', 'dead', 'labour', 'labor pain',
-  'seizure', 'fits', 'trapped', 'stuck on roof', 'on the roof', 'electric shock', 'snake bite'
+  'seizure', 'fits', 'trapped', 'stuck on roof', 'on the roof', 'electric shock', 'snake bite',
+  // water level answers
+  'மார்பு அளவு', 'கழுத்து', 'தலைக்கு மேல்', 'chest level', 'neck level', 'above head'
 ]
 
 const HIGH = [
@@ -28,13 +31,8 @@ const HIGH = [
   // English
   'water rising', 'flood', 'injur', 'hurt', 'fracture', 'broken', 'child', 'kid', 'infant', 'elderly',
   'old man', 'old woman', 'old lady', 'grandma', 'grandmother', 'grandfather', 'pregnant', 'disabled',
-  'wheelchair', 'fever', 'house collapse', 'wall collapse', 'live wire', 'power line'
-]
-
-const MEDIUM = [
-  'உணவு', 'சாப்பாடு', 'சாப்பிட', 'பசி', 'குடிநீர்', 'மருந்து', 'பால்', 'போர்வை',
-  'saapadu', 'sapadu', 'saapida', 'pasi', 'marundhu', 'marunthu', 'paal',
-  'food', 'hungry', 'drinking water', 'medicine', 'milk', 'blanket', 'shelter', 'no power', 'stranded'
+  'wheelchair', 'fever', 'house collapse', 'wall collapse', 'live wire', 'power line',
+  'இடுப்பு அளவு', 'முழங்கால் அளவு', 'waist level', 'knee level'
 ]
 
 const VULNERABLE = [
@@ -46,7 +44,7 @@ const VULNERABLE = [
 ]
 
 const DANGERS = [
-  { en: 'Flood / water rising', ta: 'வெள்ளம் / தண்ணீர் உயர்கிறது', words: ['தண்ணி', 'தண்ணீர்', 'வெள்ளம்', 'thanni', 'thani', 'vellam', 'flood', 'water'] },
+  { en: 'Flood / water rising', ta: 'வெள்ளம் / தண்ணீர் உயர்கிறது', words: ['தண்ணி', 'தண்ணீர்', 'வெள்ளம்', 'thanni', 'thani', 'vellam', 'flood', 'water', 'அளவு'] },
   { en: 'Breathing problem', ta: 'மூச்சு திணறல்', words: ['மூச்சு', 'சுவாச', 'moochu', 'mochu', 'breath'] },
   { en: 'Bleeding / injury', ta: 'ரத்தப்போக்கு / காயம்', words: ['ரத்தம்', 'இரத்தம்', 'காயம்', 'ratham', 'kaayam', 'blood', 'bleed', 'injur'] },
   { en: 'Unconscious person', ta: 'மயக்கமான நபர்', words: ['மயக்கம்', 'மயங்கி', 'mayakkam', 'mayakam', 'mayangi', 'unconscious', 'fainted'] },
@@ -61,14 +59,34 @@ const NEED_TA = { water: 'தண்ணீர் உயர்கிறது', in
 
 const has = (text, words) => words.some((w) => text.includes(w.toLowerCase()))
 
-export function triageByRules({ message = '', needs = [], peopleCount = 1 } = {}) {
-  const text = String(message).toLowerCase()
-  const n = Array.isArray(needs) ? needs : []
-  const people = Number.isInteger(peopleCount) && peopleCount > 0 ? peopleCount : 1
+const NO_DETAILS = {
+  priority: 'medium',
+  vulnerable: [],
+  danger: 'Not clear',
+  summary_en: 'No details given – call back.',
+  summary_ta: 'விவரம் இல்லை – திரும்ப அழைக்கவும்.',
+  noDetails: true,
+  source: 'rules'
+}
 
-  let level = 0 // 0 low, 1 medium, 2 high, 3 critical
-  if (has(text, MEDIUM) || n.includes('food')) level = Math.max(level, 1)
-  if (has(text, HIGH) || n.includes('water') || n.includes('injury') || n.includes('elderly') || n.includes('child')) level = Math.max(level, 2)
+export function triageByRules(body = {}) {
+  const input = cleanInput(body)
+  if (isEmptySOS(input)) return { ...NO_DETAILS, people: input.peopleCount }
+
+  const answers = input.followUps.map((f) => f.rulesText || f.answer).join(' ')
+  const text = (input.message + ' ' + answers).toLowerCase()
+  const n = input.needs
+  let people = input.peopleCount
+  input.followUps
+    .filter((f) => f.topic === 'people')
+    .forEach((f) => {
+      const num = parseInt(String(f.rulesText || f.answer).match(/\d+/)?.[0], 10)
+      if (num > people && num < 10000) people = num
+    })
+
+  // Rules cannot judge "safe", so they never say low: unclear → medium.
+  let level = 1 // 1 medium, 2 high, 3 critical
+  if (has(text, HIGH) || n.includes('water') || n.includes('injury') || n.includes('elderly') || n.includes('child')) level = 2
   if (has(text, CRITICAL)) level = 3
   // water rising + someone vulnerable, or a big group in danger → critical
   if (level === 2 && n.includes('water') && (n.includes('child') || n.includes('elderly') || n.includes('injury'))) level = 3
@@ -97,5 +115,5 @@ export function triageByRules({ message = '', needs = [], peopleCount = 1 } = {}
     (partsTa.length ? `; ${partsTa.join(', ')}` : '') +
     (level === 3 ? '. மிக அவசரம்.' : '.')
 
-  return { priority, people, vulnerable: [...vulnerable], danger, summary_en, summary_ta, source: 'rules' }
+  return { priority, people, vulnerable: [...vulnerable], danger, summary_en, summary_ta, noDetails: false, source: 'rules' }
 }

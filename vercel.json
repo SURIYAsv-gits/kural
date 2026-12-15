@@ -1,6 +1,7 @@
 {
   "functions": {
-    "api/triage.js": { "maxDuration": 20 }
+    "api/triage.js": { "maxDuration": 20 },
+    "api/followup.js": { "maxDuration": 20 }
   },
   "rewrites": [{ "source": "/((?!api/|assets/|.*\\..*).*)", "destination": "/index.html" }]
 }

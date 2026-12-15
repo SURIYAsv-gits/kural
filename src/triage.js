@@ -3,6 +3,7 @@
 // Offline / server unreachable: run keyword rules on the phone now, and
 // remember the SOS so AI runs later when the internet returns.
 import { triageByRules } from '../shared/triageRules.js'
+import { fixedQuestions } from '../shared/followupFixed.js'
 import { saveTriage } from './firebase.js'
 
 const PENDING_KEY = 'kural_ai_pending'
@@ -23,31 +24,57 @@ function writePending(list) {
 }
 
 /** Call the server. Throws if unreachable or it answers with an error. */
-export async function fetchAITriage({ message, needs, peopleCount }) {
+async function postAPI(path, body) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 15000) // server itself gives up on AI after ~10 s
   try {
-    const res = await fetch('/api/triage', {
+    const res = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: message || '', needs: needs || [], peopleCount: peopleCount || 1 }),
+      body: JSON.stringify(body),
       signal: ctrl.signal
     })
-    if (!res.ok) throw new Error('triage_http_' + res.status)
-    const data = await res.json()
-    if (!data || !data.priority) throw new Error('triage_bad_response')
-    return data
+    if (!res.ok) throw new Error('http_' + res.status)
+    return await res.json()
   } finally {
     clearTimeout(timer)
   }
 }
 
+const body = ({ message, needs, peopleCount, followUps, hasLocation }) => ({
+  message: message || '',
+  needs: needs || [],
+  peopleCount: peopleCount || 1,
+  followUps: followUps || [],
+  hasLocation: !!hasLocation
+})
+
+export async function fetchAITriage(input) {
+  const data = await postAPI('/api/triage', body(input))
+  if (!data || !data.priority) throw new Error('triage_bad_response')
+  return data
+}
+
+/** Follow-up questions: server AI when possible, fixed questions otherwise. */
+export async function getFollowUpQuestions(input) {
+  if (navigator.onLine) {
+    try {
+      const data = await postAPI('/api/followup', body(input))
+      if (data && Array.isArray(data.questions)) return data
+    } catch {
+      /* use fixed questions */
+    }
+  }
+  return { questions: fixedQuestions(body(input)), source: 'fixed' }
+}
+
 /**
- * Run after an SOS is saved. `sos` = { id, message, needs, people }.
+ * Run after an SOS is saved (and again after follow-up answers).
+ * `sos` = { id, message, needs, people, followUps? }.
  * Returns the triage result that was applied first (rules or AI).
  */
 export async function triageAfterSave(sos) {
-  const input = { message: sos.message, needs: sos.needs, peopleCount: sos.people }
+  const input = { message: sos.message, needs: sos.needs, peopleCount: sos.people, followUps: sos.followUps || [] }
 
   if (navigator.onLine) {
     try {

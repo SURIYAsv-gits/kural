@@ -1,0 +1,186 @@
+// Shared AI chain for the serverless functions: Gemini (native REST) → Groq.
+// Files starting with "_" are not turned into endpoints by Vercel.
+// Keys come only from environment variables and are never logged or returned.
+
+export const TIMEOUT_MS = 5000
+const GEMINI_MODELS = () =>
+  [process.env.GEMINI_MODEL, 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'].filter(Boolean)
+const GROQ_MODEL = () => process.env.GROQ_MODEL || 'openai/gpt-oss-20b'
+
+export class ProviderError extends Error {
+  constructor(code, status) {
+    super(code)
+    this.code = code
+    this.status = status
+  }
+}
+
+/** Pull a JSON object out of model text (tolerates ```json fences). */
+export function parseJSONText(raw) {
+  if (raw && typeof raw === 'object') return raw
+  const m = String(raw || '').match(/\{[\s\S]*\}/)
+  if (!m) throw new Error('no_json')
+  return JSON.parse(m[0])
+}
+
+async function postJSON(url, headers, body, signal, fetchImpl) {
+  let res
+  try {
+    res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+      signal
+    })
+  } catch (e) {
+    throw new ProviderError(e.name === 'AbortError' || signal?.aborted ? 'timeout' : 'network')
+  }
+  if (!res.ok) throw new ProviderError('http_' + res.status, res.status)
+  try {
+    return await res.json()
+  } catch {
+    throw new ProviderError('bad_response')
+  }
+}
+
+async function callGemini(task, { fetchImpl, signal }) {
+  const key = process.env.GEMINI_API_KEY
+  if (!key) throw new ProviderError('no_key')
+  let lastErr
+  for (const model of GEMINI_MODELS()) {
+    try {
+      const data = await postJSON(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        { 'x-goog-api-key': key },
+        {
+          systemInstruction: { parts: [{ text: task.system }] },
+          contents: [{ role: 'user', parts: [{ text: task.user }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: task.geminiSchema,
+            temperature: 0.1,
+            maxOutputTokens: 1024
+          }
+        },
+        signal,
+        fetchImpl
+      )
+      const parts = data?.candidates?.[0]?.content?.parts || []
+      const text = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('')
+      if (!text) throw new ProviderError('empty')
+      return task.normalize(parseJSONText(text), 'gemini')
+    } catch (e) {
+      lastErr = e
+      if (!(e instanceof ProviderError && e.status === 404)) throw e // only a missing model tries the next name
+    }
+  }
+  throw lastErr
+}
+
+async function callGroq(task, { fetchImpl, signal }) {
+  const key = process.env.GROQ_API_KEY
+  if (!key) throw new ProviderError('no_key')
+  const model = GROQ_MODEL()
+  const body = {
+    model,
+    messages: [
+      { role: 'system', content: task.system },
+      { role: 'user', content: task.user }
+    ],
+    temperature: 0.1,
+    max_completion_tokens: 1024,
+    response_format: { type: 'json_object' }
+  }
+  if (model.startsWith('openai/gpt-oss')) body.reasoning_effort = 'low'
+  const data = await postJSON(
+    'https://api.groq.com/openai/v1/chat/completions',
+    { Authorization: `Bearer ${key}` },
+    body,
+    signal,
+    fetchImpl
+  )
+  const text = data?.choices?.[0]?.message?.content
+  if (!text) throw new ProviderError('empty')
+  return task.normalize(parseJSONText(text), 'groq')
+}
+
+async function withTimeout(fn, ms) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), ms)
+  try {
+    return await Promise.race([
+      fn(ctrl.signal),
+      new Promise((_, reject) => ctrl.signal.addEventListener('abort', () => reject(new ProviderError('timeout'))))
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Try Gemini then Groq. task = { name, system, user, geminiSchema, normalize(obj, source) }.
+ * Returns { result, tried }; result is null if both failed.
+ */
+export async function runAIChain(task, { fetchImpl = fetch, timeoutMs = TIMEOUT_MS } = {}) {
+  const tried = []
+  for (const [name, fn] of [
+    ['gemini', callGemini],
+    ['groq', callGroq]
+  ]) {
+    try {
+      const result = await withTimeout((signal) => fn(task, { fetchImpl, signal }), timeoutMs)
+      return { result, tried }
+    } catch (e) {
+      const code = e instanceof ProviderError ? e.code : 'bad_output'
+      tried.push(`${name}:${code}`)
+      if (code !== 'no_key') console.warn(`[${task.name}] ${name} failed: ${code}`) // no keys, no victim text
+    }
+  }
+  return { result: null, tried }
+}
+
+// ---------- tiny HTTP helpers (work on Vercel and in the Vite dev server) ----------
+export async function readBody(req) {
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      try {
+        return JSON.parse(req.body)
+      } catch {
+        return null
+      }
+    }
+    return req.body
+  }
+  const chunks = []
+  let size = 0
+  for await (const c of req) {
+    size += c.length
+    if (size > 20000) return null
+    chunks.push(c)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    return null
+  }
+}
+
+export function send(res, status, obj) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(obj))
+}
+
+/** Wrap a JSON POST handler. */
+export function jsonPost(fn) {
+  return async function handler(req, res) {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST')
+      return send(res, 405, { error: 'Use POST' })
+    }
+    const body = await readBody(req)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, { error: 'Send a JSON object' })
+    return send(res, 200, await fn(body))
+  }
+}
