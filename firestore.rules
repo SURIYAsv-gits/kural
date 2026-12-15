@@ -1,9 +1,38 @@
 rules_version = '2';
+
+// KURAL – Firestore security rules
+// Victims: signed in silently with Anonymous Auth. Officers: Email/Password, allowed by email below.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ---- Officers: keep in sync with src/officers.js ----
+    function officerEmails() {
+      return ['suriyavkl235@gmail.com'];
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOfficer() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() in officerEmails();
+    }
+
+    function validPhone(d) {
+      return !('phone' in d) || (d.phone is string && d.phone.matches('^[6-9][0-9]{9}$'));
+    }
+
     match /sos/{sosId} {
-      // Anyone (victims, no login) can CREATE a new SOS with the right shape.
-      allow create: if request.resource.data.id == sosId
+
+      // A signed-in victim creates their own SOS (ownerUid = their uid), with the right shape.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll(['id', 'createdAt', 'location', 'peopleCount', 'needs', 'message', 'status', 'priority', 'ownerUid'])
+        && request.resource.data.keys().hasOnly(['id', 'createdAt', 'location', 'peopleCount', 'needs', 'message', 'status', 'priority', 'ownerUid', 'phone'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.id == sosId
         && request.resource.data.status == 'new'
         && request.resource.data.priority == 'unknown'
         && request.resource.data.createdAt == request.time
@@ -13,11 +42,44 @@ service cloud.firestore {
         && request.resource.data.needs is list
         && request.resource.data.needs.size() <= 10
         && request.resource.data.message is string
-        && request.resource.data.message.size() <= 2000;
+        && request.resource.data.message.size() <= 1000
+        && (request.resource.data.location == null || request.resource.data.location is map)
+        && validPhone(request.resource.data);
 
-      // Reading / updating is only for logged-in control room staff (Part 3).
-      allow read, update: if request.auth != null;
-      allow delete: if false;
+      // Read one SOS: officers, or the victim who owns it (live status).
+      // "resource == null" lets the phone start listening a moment before its new SOS reaches the server.
+      allow get: if isOfficer()
+        || (signedIn() && (resource == null || resource.data.get('ownerUid', '') == request.auth.uid));
+
+      // Read the whole list (dashboard): officers only.
+      allow list: if isOfficer();
+
+      // The victim may only update follow-up answers, the AI result and their phone number.
+      // They can never change status, team, ownerUid, message, location, etc.
+      allow update: if signedIn()
+        && resource.data.get('ownerUid', '') == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'followUps', 'priority', 'people', 'vulnerable', 'danger', 'summary_en', 'summary_ta',
+             'prioritySource', 'noDetails', 'triagedAt', 'phone'])
+        && request.resource.data.priority in ['critical', 'high', 'medium', 'low', 'unknown']
+        && (!('followUps' in request.resource.data) || (request.resource.data.followUps is list && request.resource.data.followUps.size() <= 10))
+        && (!('summary_en' in request.resource.data) || request.resource.data.summary_en.size() <= 500)
+        && (!('summary_ta' in request.resource.data) || request.resource.data.summary_ta.size() <= 600)
+        && validPhone(request.resource.data);
+
+      // Officers: assign teams, mark rescued, re-check AI. They cannot change who owns the SOS.
+      allow update: if isOfficer()
+        && request.resource.data.get('ownerUid', '') == resource.data.get('ownerUid', '')
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.status in ['new', 'assigned', 'rescued'];
+
+      // Only officers can delete.
+      allow delete: if isOfficer();
+    }
+
+    // Nothing else can be read or written.
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

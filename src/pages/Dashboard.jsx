@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { watchAllSOS, assignTeam, markRescued, saveTriage } from '../firebase.js'
+import { watchAllSOS, assignTeam, markRescued, saveTriage, logout, deleteSOSMany } from '../firebase.js'
+import { useAuthUser } from '../useAuthUser.js'
+import { isOfficerUser } from '../officers.js'
+import { formatPhone } from '../phone.js'
 import { fetchAITriage } from '../triage.js'
 import { triageByRules } from '../../shared/triageRules.js'
 import { NEEDS } from '../needs.js'
@@ -53,7 +56,19 @@ function pinIcon(priority, selected) {
   })
 }
 
-export default function Dashboard() {
+/** A TEST record = message has the word "TEST" (capitals, whole word). */
+export const isTestRecord = (s) => /\bTEST\b/.test(s.message || '')
+
+/** /dashboard only for logged-in officers; others go to /login. */
+export default function DashboardGate() {
+  const user = useAuthUser()
+  if (user === undefined) return <div className="page center">Loading… · ஏற்றுகிறது…</div>
+  if (!isOfficerUser(user)) return <Navigate to="/login" replace />
+  return <Dashboard user={user} />
+}
+
+function Dashboard({ user }) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [list, setList] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -85,7 +100,7 @@ export default function Dashboard() {
   }, [])
 
   const visible = useMemo(
-    () => (hideTest ? list.filter((s) => !(s.message || '').toUpperCase().includes('TEST')) : list),
+    () => (hideTest ? list.filter((s) => !isTestRecord(s)) : list),
     [list, hideTest]
   )
 
@@ -193,12 +208,23 @@ export default function Dashboard() {
               </button>
             ))}
           </div>
+          <button className="small-btn danger-btn" onClick={() => setConfirmDelete(true)}>
+            🗑 Delete TEST records
+          </button>
+          <span className="officer">
+            👮 {user.email}
+            <button className="small-btn" onClick={() => logout()}>
+              Logout
+              <span className="ta-sm">வெளியேறு</span>
+            </button>
+          </span>
           <label className="toggle">
             <input type="checkbox" checked={hideTest} onChange={(e) => setHideTest(e.target.checked)} />
             Hide TEST records
           </label>
         </div>
       </header>
+      {confirmDelete && <DeleteTestDialog list={list} onClose={() => setConfirmDelete(false)} />}
 
       <div className="dash-body">
         <div className="map-wrap">
@@ -245,6 +271,66 @@ export default function Dashboard() {
   )
 }
 
+function DeleteTestDialog({ list, onClose }) {
+  const tests = list.filter(isTestRecord)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState('')
+  const [err, setErr] = useState('')
+
+  async function run() {
+    setBusy(true)
+    setErr('')
+    try {
+      await deleteSOSMany(tests.map((t) => t.docId))
+      setDone(`Deleted ${tests.length} TEST record${tests.length === 1 ? '' : 's'}.`)
+    } catch (e) {
+      setErr(e.code === 'permission-denied' ? 'Not allowed: only officers can delete (check Firestore rules).' : e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="del-title">
+      <div className="modal">
+        <h2 id="del-title">Delete TEST records?</h2>
+        <p className="ta-sm">TEST பதிவுகளை நீக்கவா?</p>
+        {done ? (
+          <>
+            <p className="ok">✓ {done}</p>
+            <button className="act assign" onClick={onClose}>Close</button>
+          </>
+        ) : tests.length === 0 ? (
+          <>
+            <p>No SOS has the word "TEST" in its message.</p>
+            <button className="act assign" onClick={onClose}>Close</button>
+          </>
+        ) : (
+          <>
+            <p>
+              This permanently deletes <b>{tests.length}</b> SOS whose message contains the word <b>TEST</b>. This cannot
+              be undone.
+            </p>
+            <ul className="del-list">
+              {tests.slice(0, 6).map((t) => (
+                <li key={t.docId}>“{(t.message || '').slice(0, 70)}”</li>
+              ))}
+              {tests.length > 6 && <li>…and {tests.length - 6} more</li>}
+            </ul>
+            {err && <p className="card-err">{err}</p>}
+            <div className="actions">
+              <button className="act cancel" onClick={onClose} disabled={busy}>Cancel</button>
+              <button className="act team-btn" onClick={run} disabled={busy}>
+                {busy ? 'Deleting…' : `Yes, delete ${tests.length}`}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function Stat({ k, n }) {
   return (
     <div className={'stat stat-' + k}>
@@ -271,9 +357,13 @@ function SOSCard({ s, now, selected, onSelect }) {
     let result
     try {
       result = await fetchAITriage(input)
-    } catch {
+    } catch (e) {
       result = triageByRules(input)
-      setErr('AI server not reachable – used keyword rules.')
+      setErr(
+        e.message === 'http_429'
+          ? 'Too many AI requests – wait a minute. Used keyword rules for now.'
+          : 'AI server not reachable – used keyword rules.'
+      )
     }
     try {
       await saveTriage(s.docId, result)
@@ -317,6 +407,11 @@ function SOSCard({ s, now, selected, onSelect }) {
           👥 {s.peopleCount || 1} <small>{(s.peopleCount || 1) === 1 ? 'person' : 'people'} · நபர்</small>
         </span>
         {!s.location && <span className="noloc">📍 No location</span>}
+        {s.phone && (
+          <a className="call" href={`tel:+91${s.phone}`} onClick={(e) => e.stopPropagation()}>
+            📞 {formatPhone(s.phone)}
+          </a>
+        )}
       </div>
 
       {s.needs?.length > 0 && (

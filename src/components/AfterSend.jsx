@@ -8,12 +8,14 @@ import { speakTamil, stopSpeaking, getTamilVoice } from '../speak.js'
 import { NEEDS } from '../needs.js'
 import { findTeam } from '../teams.js'
 import { Label, Row } from './Label.jsx'
+import { formatPhone } from '../phone.js'
 
 /** Everything the victim sees after pressing "Send SOS". */
 export default function AfterSend({ saved, sendState, sendError, online, onConfirmed, onNew }) {
   const [live, setLive] = useState(null)
 
-  useEffect(() => watchSOS(saved.id, setLive), [saved.id])
+  const canWatch = sendState === 'sending' || sendState === 'sent'
+  useEffect(() => (canWatch ? watchSOS(saved.id, setLive) : undefined), [saved.id, canWatch])
 
   const confirmed = sendState === 'sent' || !!live?.confirmed
   useEffect(() => {
@@ -29,9 +31,10 @@ export default function AfterSend({ saved, sendState, sendError, online, onConfi
         online={online}
         status={live?.data?.status}
         team={live?.data?.team}
+        liveError={!!live?.error}
       />
 
-      {sendState !== 'error' && <FollowUp sos={saved} />}
+      {canWatch && <FollowUp sos={saved} />}
 
       <section className="card summary">
         <h2>
@@ -48,6 +51,7 @@ export default function AfterSend({ saved, sendState, sendError, online, onConfi
           }
         />
         <Row ta="நபர்கள்" en="People" value={saved.people} />
+        <Row ta="போன்" en="Phone" value={saved.phone ? formatPhone(saved.phone) : '—'} />
         <Row
           ta="தேவைகள்"
           en="Needs"
@@ -72,7 +76,7 @@ export default function AfterSend({ saved, sendState, sendError, online, onConfi
   )
 }
 
-function StatusCard({ sendState, sendError, confirmed, online, status, team }) {
+function StatusCard({ sendState, sendError, confirmed, online, status, team, liveError }) {
   if (sendState === 'error') {
     return (
       <div className="saved-banner failed" role="alert">
@@ -86,7 +90,9 @@ function StatusCard({ sendState, sendError, confirmed, online, status, team }) {
     return (
       <div className="saved-banner queued" role="status">
         <div className="tick">{online ? '⏳' : '📶'}</div>
-        {online ? (
+        {online && sendState === 'waiting' ? (
+          <Label ta="இணைக்கிறது…" en="Connecting…" />
+        ) : online ? (
           <Label ta="அனுப்பப்படுகிறது…" en="Sending to control room…" />
         ) : (
           <Label ta="சேமிக்கப்பட்டது – இணையம் வந்ததும் அனுப்பப்படும்" en="Saved – will send when network returns" />
@@ -119,7 +125,7 @@ function StatusCard({ sendState, sendError, confirmed, online, status, team }) {
       <div className="tick">✓</div>
       <Label ta="கட்டுப்பாட்டு அறைக்கு கிடைத்தது" en="Received by control room" />
       <span className="en small">A team will be assigned soon. விரைவில் குழு அனுப்பப்படும்.</span>
-      <LiveDot />
+      {liveError ? <span className="en small">Live status not available on this device right now.</span> : <LiveDot />}
     </div>
   )
 }

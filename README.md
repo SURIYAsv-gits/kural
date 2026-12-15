@@ -64,6 +64,32 @@ After "Send SOS":
 - The last SOS id is remembered on the phone (`kural_last_sos`), so reopening the app shows its status.
   "New SOS" starts a fresh one.
 
+## Security + login (Part 6)
+
+- **Victims** are signed in silently with **Firebase Anonymous Auth** (no screen). Each SOS stores `ownerUid`.
+- **Officers** log in at **`/login`** with email + password. `/dashboard` sends everyone else to `/login`.
+  Officer emails are listed in **two places** that must match: `firestore.rules` (`officerEmails()`) and
+  `src/officers.js`.
+- **`firestore.rules`**:
+  - a signed-in victim can create an SOS with `ownerUid` = their uid;
+  - a victim can read only their own SOS, and update only `followUps`, the AI result fields and `phone`;
+  - only officers can read all SOS, assign teams, mark rescued and delete;
+  - everything else is closed.
+- **APIs** (`/api/triage`, `/api/followup`): message max 1000 characters, about **10 requests per minute per IP**
+  (friendly 429 error; the phone then uses the keyword rules / fixed questions). Keys are never returned or logged.
+  The limit is per server instance (best effort).
+- **Phone number** (optional, 10 digits, India) on the SOS screen. Officers see it with a tap-to-call link.
+- **"Delete TEST records"** (officers): deletes SOS whose message has the word `TEST` (capitals), after a confirm step.
+
+Firebase console setup: turn on **Anonymous** and **Email/Password** sign-in, create the officer account
+(Authentication → Users → Add user), then paste `firestore.rules` into Firestore → Rules and **Publish**.
+
+Rules tests (local emulators, needs Java + `npm i -g firebase-tools`):
+
+```bash
+npm run test:rules
+```
+
 ## Control room (`/dashboard`)
 
 - **Live list** of every SOS from Firestore. New SOS appear by themselves, no refresh needed.
@@ -80,8 +106,7 @@ After "Send SOS":
 - **Top bar:** New / Assigned / Rescued counts, a filter, and a "Hide TEST records" switch.
 - Laptop: map left, list right. Phone: map on top, list below.
 
-No login yet. Note: if the `firestore.rules` from this repo are published, reading needs a logged-in user,
-so the dashboard will show "Cannot read SOS data" until login is added.
+Officers must log in (see "Security + login" above).
 
 All labels are in Tamil, with small English text under them.
 
@@ -123,7 +148,7 @@ npm run dev
 
 Open the link it prints (usually http://localhost:5173).
 
-Run the unit tests (voice text merge logic):
+Run the unit tests (voice text merge logic, API chain, rate limit):
 
 ```bash
 npm test
@@ -171,6 +196,10 @@ tests/                unit tests (npm test)
 src/speak.js          speak Tamil aloud
 src/localSOS.js       phone backup + last SOS id
 src/teams.js          rescue team names
+src/officers.js       officer emails (match firestore.rules)
+src/pages/Login.jsx   officer login
+src/phone.js          Indian phone number check
+firebase.json         emulator config (for rules tests)
 shared/triageRules.js Tamil/Tanglish/English keyword rules
 src/styles.css        design (red #F0461E, navy #0F1A2A)
 ```
@@ -179,6 +208,7 @@ src/styles.css        design (red #F0461E, navy #0F1A2A)
 
 - Part 4: ✅ AI priority with Gemini → Groq → rules backup
 - Part 5: ✅ AI follow-up questions + live status for the victim
+- Part 6: ✅ security rules, officer login, phone number
 
 - Part 2: ✅ send SOS to Firebase (offline queue)
 - Part 3: ✅ control room dashboard with a map

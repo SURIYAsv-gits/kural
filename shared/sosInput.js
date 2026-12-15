@@ -1,4 +1,5 @@
 // Clean and limit SOS input (used by both API functions and the rules).
+export const MAX_MESSAGE = 1000
 const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
 
 export function cleanInput(body) {
@@ -15,7 +16,7 @@ export function cleanInput(body) {
         .slice(0, 6)
         .map((f) => ({ topic: s(f.topic, 20), q_en: s(f.q_en, 200), answer: s(f.answer, 300), rulesText: s(f.rulesText, 100) }))
     : []
-  return { message: s(b.message, 2000), needs, peopleCount, followUps, hasLocation: b.hasLocation === true }
+  return { message: s(b.message, MAX_MESSAGE), needs, peopleCount, followUps, hasLocation: b.hasLocation === true }
 }
 
 /** No message, no quick buttons and no answers → we know nothing. */

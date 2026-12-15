@@ -152,3 +152,22 @@ textarea:focus { outline: none; border-color: var(--red); }
 .fu-thanks { text-align: center; border-color: var(--green); }
 .fu-loading { text-align: center; color: var(--muted); }
 textarea.is-listening, input.is-listening { border-color: var(--red) !important; box-shadow: 0 0 0 3px rgba(240,70,30,0.25); }
+
+/* Part 6: phone number */
+.phone-row { display: flex; align-items: stretch; gap: 8px; }
+.phone-cc { display: flex; align-items: center; padding: 0 12px; border-radius: 12px; background: var(--navy); border: 2px solid var(--navy-3); font-weight: 800; }
+.phone-row input { flex: 1; min-width: 0; border-radius: 12px; border: 2px solid var(--navy-3); background: var(--navy); color: #fff; padding: 12px; font: inherit; font-size: 1.25rem; letter-spacing: 1px; }
+.phone-row input:focus { outline: none; border-color: var(--red); }
+.phone-row input.bad { border-color: #ff9b85; }
+.phone-row + .en { margin-top: 6px; }
+
+/* Part 6: login */
+.login-box { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; text-align: left; }
+.login-title { margin: 0; }
+.login-title .ta { font-size: 1.5rem; }
+.login-card { display: flex; flex-direction: column; gap: 14px; }
+.field input { width: 100%; margin-top: 6px; border-radius: 12px; border: 2px solid var(--navy-3); background: var(--navy); color: #fff; padding: 12px; font: inherit; font-size: 1.05rem; }
+.field input:focus { outline: none; border-color: var(--red); }
+.login-err { margin: 0; }
+.login-back { color: var(--muted); font-size: 0.85rem; text-align: center; }
+.btn:disabled { opacity: 0.6; cursor: wait; }

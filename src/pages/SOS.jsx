@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { saveSOS } from '../firebase.js'
+import { saveSOS, ensureVictimUser } from '../firebase.js'
+import { cleanPhone, isValidPhone } from '../phone.js'
 import { NEEDS } from '../needs.js'
 import { triageAfterSave } from '../triage.js'
 import { addLocal, updateLocal, setLastId, clearLastId, getLastSOS } from '../localSOS.js'
@@ -30,8 +31,11 @@ export default function SOS() {
   const [saved, setSaved] = useState(() => getLastSOS())
   const [sendState, setSendState] = useState(() => {
     const last = getLastSOS()
-    return !last ? 'idle' : last.status === 'sent' ? 'sent' : last.status === 'error' ? 'error' : 'sending'
-  }) // sending | sent | error
+    if (!last) return 'idle'
+    return { sent: 'sent', error: 'error', needs_auth: 'waiting' }[last.status] || 'sending'
+  }) // waiting (not signed in yet) | sending | sent | error
+  const [phone, setPhone] = useState('')
+  const retryRef = useRef(null)
   const [sendError, setSendError] = useState('')
   const unsubRef = useRef(null)
   const [online, setOnline] = useState(navigator.onLine)
@@ -100,13 +104,15 @@ export default function SOS() {
   }
 
   function sendSOS() {
+    const p = cleanPhone(phone)
     const sos = {
       id: 'SOS-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
       createdAt: new Date().toISOString(),
       location,
-      message: text.trim(),
+      message: text.trim().slice(0, 1000),
       needs,
       people,
+      phone: isValidPhone(p) ? p : '',
       status: 'queued'
     }
 
@@ -114,12 +120,40 @@ export default function SOS() {
     voice.abort()
     addLocal(sos)
     setLastId(sos.id)
+    setSaved(sos)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
 
-    // 2. Firebase (queued offline automatically, sent when network returns)
-    setSendState('sending')
+    // 2. Sign in (silently) and send
+    submit(sos)
+  }
+
+  /** Sign in anonymously, then save to Firebase. Retries when the network returns. */
+  async function submit(sos) {
     setSendError('')
+    setSendState('sending')
+    const user = await ensureVictimUser()
+    if (!user && !navigator.onLine) {
+      // offline on first use: no sign-in yet → keep on phone and retry when online
+      setSendState('waiting')
+      updateLocal(sos.id, { status: 'needs_auth' })
+      window.removeEventListener('online', retryRef.current)
+      retryRef.current = () => {
+        window.removeEventListener('online', retryRef.current)
+        setTimeout(() => submit(sos), 1500)
+      }
+      window.addEventListener('online', retryRef.current)
+      return
+    }
+    // Online but sign-in failed (e.g. Anonymous sign-in not turned on): still try.
+    // If the security rules refuse it, the victim sees "Could not send – call 112".
+    const ownerUid = user ? user.uid : null
+    const full = { ...sos, ownerUid }
+    updateLocal(sos.id, { ownerUid, status: 'queued' })
+    setSaved((cur) => (cur && cur.id === sos.id ? { ...cur, ownerUid } : cur))
+
+    // Firebase (queued offline automatically, sent when network returns)
     unsubRef.current?.()
-    unsubRef.current = saveSOS(sos, {
+    unsubRef.current = saveSOS(full, {
       onSent: () => {
         setSendState('sent')
         updateLocal(sos.id, { status: 'sent' })
@@ -132,11 +166,20 @@ export default function SOS() {
     })
 
     // 3. Priority: AI when online, keyword rules on the phone when offline
-    triageAfterSave(sos).catch(() => {})
-
-    setSaved(sos)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    triageAfterSave(full).catch(() => {})
   }
+
+  // Reopened app with an SOS that could not be sent yet (no sign-in): try again.
+  useEffect(() => {
+    if (saved && saved.status === 'needs_auth') submit(saved)
+    return () => window.removeEventListener('online', retryRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Victim phones sign in silently in the background.
+  useEffect(() => {
+    ensureVictimUser()
+  }, [])
 
   const onConfirmed = useCallback(() => {
     setSendState('sent')
@@ -151,6 +194,7 @@ export default function SOS() {
     setText('')
     setNeeds([])
     setPeople(1)
+    window.removeEventListener('online', retryRef.current)
   }
 
   if (saved) {
@@ -235,6 +279,7 @@ export default function SOS() {
           onChange={(e) => setText(e.target.value)}
           className={voice.listening ? 'is-listening' : ''}
           placeholder="இங்கே எழுதுங்கள் / Type here"
+          maxLength={1000}
           rows={3}
         />
       </section>
@@ -275,7 +320,33 @@ export default function SOS() {
         </div>
       </section>
 
-      {/* 5. Send */}
+      {/* 5. Phone number (optional) */}
+      <section className="card">
+        <h2>
+          <Label ta="உங்கள் போன் நம்பர் (விருப்பம்)" en="Your phone number (optional)" />
+        </h2>
+        <div className="phone-row">
+          <span className="phone-cc">+91</span>
+          <input
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel-national"
+            placeholder="98765 43210"
+            maxLength={16}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value.replace(/[^\d+ ]/g, ''))}
+            aria-label="Phone number"
+            className={phone && !isValidPhone(phone) ? 'bad' : ''}
+          />
+        </div>
+        {phone && !isValidPhone(phone) ? (
+          <p className="en err">10 digits, starting with 6, 7, 8 or 9. Wrong number will not be sent. · 10 இலக்க எண்</p>
+        ) : (
+          <p className="en">Only the control room can see it, to call you back. கட்டுப்பாட்டு அறை மட்டும் பார்க்கும்.</p>
+        )}
+      </section>
+
+      {/* 6. Send */}
       <button className="btn send" onClick={sendSOS}>
         <Label ta="SOS அனுப்பு" en="Send SOS" />
       </button>

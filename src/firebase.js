@@ -2,6 +2,14 @@
 // The web config is public by design; security comes from Firestore rules (see firestore.rules).
 import { initializeApp } from 'firebase/app'
 import {
+  getAuth,
+  signInAnonymously,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  connectAuthEmulator
+} from 'firebase/auth'
+import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
@@ -13,7 +21,9 @@ import {
   query,
   orderBy,
   updateDoc,
-  arrayUnion
+  arrayUnion,
+  writeBatch,
+  connectFirestoreEmulator
 } from 'firebase/firestore'
 
 const firebaseConfig = {
@@ -33,6 +43,49 @@ export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
 })
 
+// ---------- Auth ----------
+export const auth = getAuth(app)
+
+// For local testing only: `VITE_USE_EMULATORS=1 npm run dev` with the Firebase emulators running.
+if (import.meta.env?.VITE_USE_EMULATORS === '1') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
+  connectFirestoreEmulator(db, '127.0.0.1', 8080)
+}
+
+export { onAuthStateChanged }
+
+const withTimeout = (p, ms) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
+
+/**
+ * Victim phones: signed in silently with Anonymous Auth (no screen).
+ * Re-uses the saved user (works offline after the first visit).
+ * Returns the user, or null if it is not possible right now (e.g. offline on first use).
+ */
+export async function ensureVictimUser(timeoutMs = 8000) {
+  try {
+    await withTimeout(auth.authStateReady(), timeoutMs)
+  } catch {
+    /* continue */
+  }
+  if (auth.currentUser) return auth.currentUser
+  if (!navigator.onLine) return null
+  try {
+    const cred = await withTimeout(signInAnonymously(auth), timeoutMs)
+    return cred.user
+  } catch {
+    return null
+  }
+}
+
+export function officerLogin(email, password) {
+  return signInWithEmailAndPassword(auth, email.trim(), password)
+}
+
+export function logout() {
+  return signOut(auth)
+}
+
 /**
  * Save an SOS to the "sos" collection.
  * Returns immediately (the write is queued locally). `onSent` is called once
@@ -51,8 +104,10 @@ export function saveSOS(sos, { onSent, onError } = {}) {
     needs: sos.needs,
     message: sos.message,
     status: 'new',
-    priority: 'unknown'
+    priority: 'unknown',
+    ownerUid: sos.ownerUid
   }
+  if (sos.phone) data.phone = sos.phone
 
   let done = false
   const finish = () => {
@@ -135,22 +190,48 @@ export function saveTriage(docId, t) {
   })
 }
 
-/** Victim's phone: watch its own SOS document live. Returns unsubscribe. */
+/**
+ * Victim's phone: watch its own SOS document live. Returns unsubscribe.
+ * If the listener is refused (e.g. sign-in not ready yet) it retries every 10 s.
+ */
 export function watchSOS(docId, onChange) {
-  return onSnapshot(
-    doc(db, 'sos', docId),
-    { includeMetadataChanges: true },
-    (snap) =>
-      onChange({
-        exists: snap.exists(),
-        data: snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null,
-        confirmed: snap.exists() && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites
-      }),
-    () => onChange({ exists: false, data: null, confirmed: false, error: true })
-  )
+  let unsub = () => {}
+  let timer = null
+  let stopped = false
+  const start = () => {
+    unsub = onSnapshot(
+      doc(db, 'sos', docId),
+      { includeMetadataChanges: true },
+      (snap) =>
+        onChange({
+          exists: snap.exists(),
+          data: snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null,
+          confirmed: snap.exists() && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites
+        }),
+      () => {
+        onChange({ exists: false, data: null, confirmed: false, error: true })
+        if (!stopped) timer = setTimeout(start, 10000)
+      }
+    )
+  }
+  start()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+    unsub()
+  }
 }
 
 /** Add the victim's follow-up answers to the SOS document. */
 export function saveFollowUps(docId, answers) {
   return updateDoc(doc(db, 'sos', docId), { followUps: arrayUnion(...answers) })
+}
+
+/** Officers: delete many SOS documents (batches of 400). */
+export async function deleteSOSMany(docIds) {
+  for (let i = 0; i < docIds.length; i += 400) {
+    const batch = writeBatch(db)
+    docIds.slice(i, i + 400).forEach((id) => batch.delete(doc(db, 'sos', id)))
+    await batch.commit()
+  }
 }

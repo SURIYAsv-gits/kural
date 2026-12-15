@@ -172,12 +172,53 @@ export function send(res, status, obj) {
   res.end(JSON.stringify(obj))
 }
 
-/** Wrap a JSON POST handler. */
+// ---------- basic rate limit (per IP, per server instance) ----------
+// Best effort: Vercel may run several instances, each with its own memory.
+export const RATE_LIMIT = 10 // requests
+export const RATE_WINDOW_MS = 60 * 1000 // per minute
+const hits = new Map() // ip -> [timestamps]
+
+export function clientIp(req) {
+  const h = req.headers || {}
+  const fwd = String(h['x-forwarded-for'] || '').split(',')[0].trim()
+  return fwd || String(h['x-real-ip'] || '') || req.socket?.remoteAddress || 'unknown'
+}
+
+/** Returns 0 if allowed, otherwise seconds to wait. */
+export function rateLimit(ip, now = Date.now()) {
+  const recent = (hits.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS)
+  if (recent.length >= RATE_LIMIT) {
+    hits.set(ip, recent)
+    return Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - recent[0])) / 1000))
+  }
+  recent.push(now)
+  hits.set(ip, recent)
+  if (hits.size > 5000) {
+    // forget old entries so memory stays small
+    for (const [k, v] of hits) if (!v.some((t) => now - t < RATE_WINDOW_MS)) hits.delete(k)
+  }
+  return 0
+}
+
+export function resetRateLimit() {
+  hits.clear()
+}
+
+/** Wrap a JSON POST handler (method check, rate limit, JSON body). */
 export function jsonPost(fn) {
   return async function handler(req, res) {
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST')
       return send(res, 405, { error: 'Use POST' })
+    }
+    const wait = rateLimit(clientIp(req))
+    if (wait) {
+      res.setHeader('Retry-After', String(wait))
+      return send(res, 429, {
+        error: 'Too many requests. Please wait a minute and try again.',
+        error_ta: 'அதிக கோரிக்கைகள். ஒரு நிமிடம் காத்திருந்து மீண்டும் முயலவும்.',
+        retryAfter: wait
+      })
     }
     const body = await readBody(req)
     if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, { error: 'Send a JSON object' })

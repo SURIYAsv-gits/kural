@@ -136,3 +136,15 @@
 .fups { list-style: none; margin: 8px 0 0; padding: 8px 10px; background: rgba(46,139,255,0.1); border-left: 3px solid #2e8bff; border-radius: 6px; font-size: 0.85rem; }
 .fups li + li { margin-top: 4px; }
 .fq { color: var(--muted); }
+
+/* Part 6 */
+.small-btn { background: var(--navy); color: #fff; border: 1px solid var(--navy-3); border-radius: 8px; padding: 5px 10px; font-size: 0.8rem; font-weight: 700; }
+.small-btn .ta-sm { display: inline; margin-left: 4px; }
+.danger-btn { color: #ffb09d; border-color: #7a3a2a; }
+.officer { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); }
+.call { margin-left: auto; background: #1f9d55; color: #fff; text-decoration: none; font-weight: 800; padding: 6px 12px; border-radius: 99px; font-size: 0.9rem; white-space: nowrap; }
+.modal-back { position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal { background: var(--navy-2); border: 1px solid var(--navy-3); border-radius: 16px; padding: 20px; width: 100%; max-width: 460px; }
+.modal h2 { margin: 0; }
+.modal .ok { color: var(--green); font-weight: 800; }
+.del-list { font-size: 0.82rem; color: var(--muted); padding-left: 18px; max-height: 160px; overflow: auto; }
