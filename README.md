@@ -68,6 +68,9 @@ After "Send SOS":
 
 - **Victims** are signed in silently with **Firebase Anonymous Auth** (no screen). Each SOS stores `ownerUid`.
 - **Officers** log in at **`/login`** with email + password. `/dashboard` sends everyone else to `/login`.
+  The officer side uses its **own Firebase connection** (`src/officerFirebase.js`): a separate login and a
+  memory-only cache. So officer login/logout never affects victim tabs, no officer data (phone numbers) is kept on
+  disk, and the live list starts only after the officer session is confirmed and retries by itself after errors.
   Officer emails are listed in **two places** that must match: `firestore.rules` (`officerEmails()`) and
   `src/officers.js`.
 - **`firestore.rules`**:
@@ -197,6 +200,7 @@ src/speak.js          speak Tamil aloud
 src/localSOS.js       phone backup + last SOS id
 src/teams.js          rescue team names
 src/officers.js       officer emails (match firestore.rules)
+src/officerFirebase.js  officer Firebase connection: login, live list with auto-retry, actions, delete
 src/pages/Login.jsx   officer login
 src/phone.js          Indian phone number check
 firebase.json         emulator config (for rules tests)

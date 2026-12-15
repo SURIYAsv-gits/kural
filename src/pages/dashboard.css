@@ -148,3 +148,9 @@
 .modal h2 { margin: 0; }
 .modal .ok { color: var(--green); font-weight: 800; }
 .del-list { font-size: 0.82rem; color: var(--muted); padding-left: 18px; max-height: 160px; overflow: auto; }
+
+/* connection states */
+.live.wait { color: #f5b82e; background: rgba(245,184,46,0.15); }
+.notice.warn { border-color: #f5b82e; color: #f5d27a; text-align: left; }
+.sos-card.is-stale { opacity: 0.55; filter: grayscale(0.6); }
+.modal .warn-text { color: #f5d27a; font-weight: 800; }

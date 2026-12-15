@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { watchAllSOS, assignTeam, markRescued, saveTriage, logout, deleteSOSMany } from '../firebase.js'
+import { watchAllSOSLive, assignTeam, markRescued, saveTriageAsOfficer, logout, deleteSOSMany } from '../officerFirebase.js'
 import { useAuthUser } from '../useAuthUser.js'
 import { isOfficerUser } from '../officers.js'
 import { formatPhone } from '../phone.js'
@@ -70,28 +70,38 @@ export default function DashboardGate() {
 function Dashboard({ user }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [list, setList] = useState([])
-  const [loading, setLoading] = useState(true)
+  // connecting | live | stale (server not reachable, last data) | error
+  const [conn, setConn] = useState('connecting')
   const [error, setError] = useState(null)
+  const [retryAt, setRetryAt] = useState(0)
   const [filter, setFilter] = useState('all')
   const [hideTest, setHideTest] = useState(true)
   const [selected, setSelected] = useState(null)
   const [now, setNow] = useState(Date.now())
 
-  // live data
+  // Live data: started only for a confirmed officer (this component only renders then),
+  // restarted automatically after errors, stopped on logout/unmount.
   useEffect(() => {
-    const unsub = watchAllSOS(
-      (rows) => {
-        setList(rows)
-        setLoading(false)
+    return watchAllSOSLive((st) => {
+      setConn(st.conn)
+      if (st.rows) setList(st.rows)
+      if (st.conn === 'error') {
+        setError(st.error)
+        setList([]) // never show old cards as if they were live
+        setRetryAt(Date.now() + st.retryInMs)
+      } else {
         setError(null)
-      },
-      (err) => {
-        setLoading(false)
-        setError(err)
       }
-    )
-    return unsub
-  }, [])
+    })
+  }, [user.uid])
+
+  // countdown for the retry message
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (conn !== 'error') return
+    const t = setInterval(() => setTick((x) => x + 1), 1000)
+    return () => clearInterval(t)
+  }, [conn])
 
   // refresh "time waiting" every 30 s
   useEffect(() => {
@@ -190,7 +200,9 @@ function Dashboard({ user }) {
             <div className="dash-title">Control room</div>
             <div className="ta-sm">கட்டுப்பாட்டு அறை</div>
           </div>
-          <span className={'live ' + (error ? 'off' : '')}>{error ? 'Offline' : '● Live'}</span>
+          <span className={'live ' + (conn === 'live' ? '' : conn === 'error' ? 'off' : 'wait')}>
+            {conn === 'live' ? '● Live' : conn === 'error' ? 'Not connected' : conn === 'stale' ? 'Reconnecting…' : 'Connecting…'}
+          </span>
         </div>
 
         <div className="stats">
@@ -224,7 +236,7 @@ function Dashboard({ user }) {
           </label>
         </div>
       </header>
-      {confirmDelete && <DeleteTestDialog list={list} onClose={() => setConfirmDelete(false)} />}
+      {confirmDelete && <DeleteTestDialog list={list} live={conn === 'live'} onClose={() => setConfirmDelete(false)} />}
 
       <div className="dash-body">
         <div className="map-wrap">
@@ -240,25 +252,36 @@ function Dashboard({ user }) {
         </div>
 
         <section className="list" aria-live="polite">
-          {error && (
-            <div className="notice err">
-              <b>Cannot read SOS data.</b> ({error.code || error.message})
-              {error.code === 'permission-denied' && (
+          {conn === 'error' && error && (
+            <div className="notice err" role="alert">
+              <b>Cannot load SOS data right now.</b> ({error.code || error.message})
+              {error.code === 'permission-denied' ? (
                 <p>
-                  Firestore rules block reading without login. In Firebase Console → Firestore → Rules, reading
-                  currently needs a logged-in user. Login will be added later.
+                  Firebase refused access for <b>{user.email}</b>. This usually happens for a moment while the login is
+                  being restored. If it keeps happening: check this email is in the officer list in the Firestore rules
+                  (and published), then log out and log in again.
                 </p>
+              ) : (
+                <p>Check the internet connection.</p>
               )}
+              <p>
+                Trying again automatically in {Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))} s… ·
+                தானாக மீண்டும் முயற்சிக்கிறது
+              </p>
             </div>
           )}
-          {loading && !error && <div className="notice">Loading live SOS… · ஏற்றுகிறது…</div>}
-          {!loading && !error && sorted.length === 0 && (
-            <div className="notice">No SOS here. · SOS எதுவும் இல்லை.</div>
+          {conn === 'stale' && (
+            <div className="notice warn" role="status">
+              <b>Not live:</b> connection lost. Showing the last data received – reconnecting… · நேரலை இல்லை
+            </div>
           )}
+          {conn === 'connecting' && <div className="notice">Loading live SOS… · ஏற்றுகிறது…</div>}
+          {conn === 'live' && sorted.length === 0 && <div className="notice">No SOS here. · SOS எதுவும் இல்லை.</div>}
 
           {sorted.map((s) => (
             <SOSCard
               key={s.docId}
+              dim={conn !== 'live'}
               s={s}
               now={now}
               selected={s.docId === selected}
@@ -271,36 +294,64 @@ function Dashboard({ user }) {
   )
 }
 
-function DeleteTestDialog({ list, onClose }) {
-  const tests = list.filter(isTestRecord)
+const DELETE_REASONS = {
+  'permission-denied': 'not allowed by the Firestore rules (is this email in the officer list, and are the rules published?)',
+  'not-found': 'already deleted',
+  timeout: 'no answer from the server in 15 s (internet connection?)',
+  unavailable: 'server not reachable (internet connection?)',
+  unauthenticated: 'login expired – log out and log in again'
+}
+
+function DeleteTestDialog({ list, live, onClose }) {
+  // Freeze the list when the dialog opens: exactly these records are deleted.
+  const [targets] = useState(() => list.filter(isTestRecord))
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState('')
-  const [err, setErr] = useState('')
+  const [progress, setProgress] = useState(0)
+  const [result, setResult] = useState(null) // { deleted, failed }
+  const stillListed = list.filter(isTestRecord).length // live count after deleting
 
   async function run() {
     setBusy(true)
-    setErr('')
     try {
-      await deleteSOSMany(tests.map((t) => t.docId))
-      setDone(`Deleted ${tests.length} TEST record${tests.length === 1 ? '' : 's'}.`)
-    } catch (e) {
-      setErr(e.code === 'permission-denied' ? 'Not allowed: only officers can delete (check Firestore rules).' : e.message)
+      setResult(await deleteSOSMany(targets.map((t) => t.docId), (n) => setProgress(n)))
     } finally {
       setBusy(false)
     }
   }
+
+  const groups = {}
+  result?.failed.forEach((f) => (groups[f.code] = (groups[f.code] || 0) + 1))
 
   return (
     <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="del-title">
       <div className="modal">
         <h2 id="del-title">Delete TEST records?</h2>
         <p className="ta-sm">TEST பதிவுகளை நீக்கவா?</p>
-        {done ? (
+        {result ? (
           <>
-            <p className="ok">✓ {done}</p>
+            <p className={result.failed.length ? 'warn-text' : 'ok'}>
+              ✓ Deleted {result.deleted.length} of {targets.length}.
+              {result.failed.length > 0 && ` ✗ Could not delete ${result.failed.length}.`}
+            </p>
+            {result.failed.length > 0 && (
+              <ul className="del-list">
+                {Object.entries(groups).map(([code, n]) => (
+                  <li key={code}>
+                    {n} × {code}: {DELETE_REASONS[code] || 'unexpected error'}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {live && result.failed.length === 0 && stillListed === 0 && <p className="ta-sm">No TEST records left.</p>}
+            {live && stillListed > 0 && <p className="ta-sm">TEST records still on the live list: {stillListed}</p>}
             <button className="act assign" onClick={onClose}>Close</button>
           </>
-        ) : tests.length === 0 ? (
+        ) : !live ? (
+          <>
+            <p>The list is not live right now, so it may be out of date. Wait until it shows “● Live”, then try again.</p>
+            <button className="act assign" onClick={onClose}>Close</button>
+          </>
+        ) : targets.length === 0 ? (
           <>
             <p>No SOS has the word "TEST" in its message.</p>
             <button className="act assign" onClick={onClose}>Close</button>
@@ -308,20 +359,19 @@ function DeleteTestDialog({ list, onClose }) {
         ) : (
           <>
             <p>
-              This permanently deletes <b>{tests.length}</b> SOS whose message contains the word <b>TEST</b>. This cannot
-              be undone.
+              This permanently deletes <b>{targets.length}</b> SOS whose message contains the word <b>TEST</b>. This
+              cannot be undone.
             </p>
             <ul className="del-list">
-              {tests.slice(0, 6).map((t) => (
+              {targets.slice(0, 6).map((t) => (
                 <li key={t.docId}>“{(t.message || '').slice(0, 70)}”</li>
               ))}
-              {tests.length > 6 && <li>…and {tests.length - 6} more</li>}
+              {targets.length > 6 && <li>…and {targets.length - 6} more</li>}
             </ul>
-            {err && <p className="card-err">{err}</p>}
             <div className="actions">
               <button className="act cancel" onClick={onClose} disabled={busy}>Cancel</button>
               <button className="act team-btn" onClick={run} disabled={busy}>
-                {busy ? 'Deleting…' : `Yes, delete ${tests.length}`}
+                {busy ? `Deleting… ${progress}/${targets.length}` : `Yes, delete ${targets.length}`}
               </button>
             </div>
           </>
@@ -343,7 +393,7 @@ function Stat({ k, n }) {
   )
 }
 
-function SOSCard({ s, now, selected, onSelect }) {
+function SOSCard({ s, now, selected, onSelect, dim }) {
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -366,7 +416,7 @@ function SOSCard({ s, now, selected, onSelect }) {
       )
     }
     try {
-      await saveTriage(s.docId, result)
+      await saveTriageAsOfficer(s.docId, result)
     } catch (e) {
       setErr(e.code === 'permission-denied' ? 'Not allowed by Firestore rules (login needed).' : e.message)
     } finally {
@@ -391,7 +441,7 @@ function SOSCard({ s, now, selected, onSelect }) {
   return (
     <article
       id={'card-' + s.docId}
-      className={`sos-card ${st === 'rescued' ? 'is-rescued' : ''} ${selected ? 'is-selected' : ''}`}
+      className={`sos-card ${st === 'rescued' ? 'is-rescued' : ''} ${selected ? 'is-selected' : ''} ${dim ? 'is-stale' : ''}`}
       onClick={onSelect}
     >
       <div className="card-head">

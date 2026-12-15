@@ -4,9 +4,6 @@ import { initializeApp } from 'firebase/app'
 import {
   getAuth,
   signInAnonymously,
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged,
   connectAuthEmulator
 } from 'firebase/auth'
 import {
@@ -17,16 +14,12 @@ import {
   setDoc,
   onSnapshot,
   serverTimestamp,
-  collection,
-  query,
-  orderBy,
   updateDoc,
   arrayUnion,
-  writeBatch,
   connectFirestoreEmulator
 } from 'firebase/firestore'
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: 'AIzaSyCFrJH9bZimb0cxd_Er_rNxurLEkojrfg8',
   authDomain: 'kural-b0cc6.firebaseapp.com',
   projectId: 'kural-b0cc6',
@@ -43,7 +36,8 @@ export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
 })
 
-// ---------- Auth ----------
+// ---------- Victim auth (anonymous) ----------
+// Officers use a SEPARATE Firebase instance: see officerFirebase.js
 export const auth = getAuth(app)
 
 // For local testing only: `VITE_USE_EMULATORS=1 npm run dev` with the Firebase emulators running.
@@ -51,8 +45,6 @@ if (import.meta.env?.VITE_USE_EMULATORS === '1') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
   connectFirestoreEmulator(db, '127.0.0.1', 8080)
 }
-
-export { onAuthStateChanged }
 
 const withTimeout = (p, ms) =>
   Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
@@ -76,14 +68,6 @@ export async function ensureVictimUser(timeoutMs = 8000) {
   } catch {
     return null
   }
-}
-
-export function officerLogin(email, password) {
-  return signInWithEmailAndPassword(auth, email.trim(), password)
-}
-
-export function logout() {
-  return signOut(auth)
 }
 
 /**
@@ -143,41 +127,9 @@ export function saveSOS(sos, { onSent, onError } = {}) {
   }
 }
 
-// ---------- Control room (dashboard) ----------
-
-/** Live list of all SOS, newest first. Returns an unsubscribe function. */
-export function watchAllSOS(onData, onError) {
-  const q = query(collection(db, 'sos'), orderBy('createdAt', 'desc'))
-  return onSnapshot(
-    q,
-    (snap) => {
-      onData(
-        snap.docs.map((d) => {
-          // 'estimate' gives a time for SOS whose server timestamp is still pending
-          const data = d.data({ serverTimestamps: 'estimate' })
-          return {
-            ...data,
-            docId: d.id,
-            createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now()
-          }
-        })
-      )
-    },
-    onError
-  )
-}
-
-export function assignTeam(docId, team) {
-  return updateDoc(doc(db, 'sos', docId), { status: 'assigned', team, assignedAt: serverTimestamp() })
-}
-
-export function markRescued(docId) {
-  return updateDoc(doc(db, 'sos', docId), { status: 'rescued', rescuedAt: serverTimestamp() })
-}
-
 /** Save a triage result (from AI or rules) onto the SOS document. */
-export function saveTriage(docId, t) {
-  return updateDoc(doc(db, 'sos', docId), {
+export function saveTriage(docId, t, database = db) {
+  return updateDoc(doc(database, 'sos', docId), {
     priority: t.priority,
     people: t.people,
     vulnerable: t.vulnerable || [],
@@ -225,13 +177,4 @@ export function watchSOS(docId, onChange) {
 /** Add the victim's follow-up answers to the SOS document. */
 export function saveFollowUps(docId, answers) {
   return updateDoc(doc(db, 'sos', docId), { followUps: arrayUnion(...answers) })
-}
-
-/** Officers: delete many SOS documents (batches of 400). */
-export async function deleteSOSMany(docIds) {
-  for (let i = 0; i < docIds.length; i += 400) {
-    const batch = writeBatch(db)
-    docIds.slice(i, i + 400).forEach((id) => batch.delete(doc(db, 'sos', id)))
-    await batch.commit()
-  }
 }

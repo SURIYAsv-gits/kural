@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Navigate, useNavigate, Link } from 'react-router-dom'
-import { officerLogin, logout } from '../firebase.js'
+import { officerLogin, logout } from '../officerFirebase.js'
 import { isOfficerUser } from '../officers.js'
 import { useAuthUser } from '../useAuthUser.js'
 import { Label } from '../components/Label.jsx'

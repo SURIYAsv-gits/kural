@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { auth, onAuthStateChanged } from './firebase.js'
+import { onOfficerAuthChanged } from './officerFirebase.js'
 
-/** undefined = still loading, null = signed out, otherwise the Firebase user. */
+/** Officer session. undefined = still restoring, null = signed out, otherwise the Firebase user. */
 export function useAuthUser() {
   const [user, setUser] = useState(undefined)
-  useEffect(() => onAuthStateChanged(auth, (u) => setUser(u || null)), [])
+  useEffect(() => onOfficerAuthChanged((u) => setUser(u || null)), [])
   return user
 }
