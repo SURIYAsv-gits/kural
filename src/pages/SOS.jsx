@@ -5,6 +5,7 @@ import { NEEDS } from '../needs.js'
 import { triageAfterSave } from '../triage.js'
 import { addLocal, updateLocal, setLastId, clearLastId, getLastSOS } from '../localSOS.js'
 import { useTamilVoice } from '../useTamilVoice.js'
+import { combineText } from '../voiceMerge.js'
 import { Label } from '../components/Label.jsx'
 import AfterSend from '../components/AfterSend.jsx'
 
@@ -14,7 +15,14 @@ export default function SOS() {
   const [locError, setLocError] = useState(null) // { ta, en }
 
   const [text, setText] = useState('')
-  const voice = useTamilVoice((t) => setText((prev) => (prev + ' ' + t).trim()))
+  // Voice: remember the box text when the mic is tapped, then REPLACE with base + session text.
+  const baseTextRef = useRef('')
+  const voice = useTamilVoice((sessionText) => setText(combineText(baseTextRef.current, sessionText)))
+  function toggleMic() {
+    if (voice.listening) return voice.stop()
+    baseTextRef.current = text
+    voice.start()
+  }
 
   const [needs, setNeeds] = useState([])
   const [people, setPeople] = useState(1)
@@ -103,7 +111,7 @@ export default function SOS() {
     }
 
     // 1. Backup copy on the phone (+ remember it as the last SOS)
-    voice.stop()
+    voice.abort()
     addLocal(sos)
     setLastId(sos.id)
 
@@ -208,7 +216,7 @@ export default function SOS() {
           <Label ta="உங்கள் நிலையை சொல்லுங்கள்" en="Tell us what happened" />
         </h2>
         {voice.supported && (
-          <button className={'btn mic ' + (voice.listening ? 'listening' : '')} onClick={voice.toggle}>
+          <button className={'btn mic ' + (voice.listening ? 'listening' : '')} onClick={toggleMic}>
             <span className="mic-icon">{voice.listening ? '⏹' : '🎤'}</span>
             {voice.listening ? (
               <Label ta="நிறுத்து" en="Stop listening" />
@@ -217,7 +225,7 @@ export default function SOS() {
             )}
           </button>
         )}
-        {voice.listening && voice.interim && <p className="interim">{voice.interim}</p>}
+        {voice.listening && <p className="interim">🎙️ கேட்கிறது… · Listening… (words appear in the box below)</p>}
         {voice.error && <p className="en err">{voice.error}</p>}
         {!voice.supported && (
           <p className="en">Voice input is not supported in this browser. Please type.</p>
@@ -225,6 +233,7 @@ export default function SOS() {
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
+          className={voice.listening ? 'is-listening' : ''}
           placeholder="இங்கே எழுதுங்கள் / Type here"
           rows={3}
         />

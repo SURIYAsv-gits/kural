@@ -3,6 +3,7 @@ import { watchSOS, saveFollowUps } from '../firebase.js'
 import { getFollowUpQuestions, triageAfterSave } from '../triage.js'
 import { updateLocal } from '../localSOS.js'
 import { useTamilVoice } from '../useTamilVoice.js'
+import { combineText } from '../voiceMerge.js'
 import { speakTamil, stopSpeaking, getTamilVoice } from '../speak.js'
 import { NEEDS } from '../needs.js'
 import { findTeam } from '../teams.js'
@@ -134,7 +135,13 @@ function FollowUp({ sos }) {
   const [typed, setTyped] = useState('')
   const [hasVoice, setHasVoice] = useState(false)
   const answersRef = useRef([])
-  const voice = useTamilVoice((t) => setTyped((prev) => (prev + ' ' + t).trim()))
+  const baseTextRef = useRef('')
+  const voice = useTamilVoice((sessionText) => setTyped(combineText(baseTextRef.current, sessionText)))
+  function toggleMic() {
+    if (voice.listening) return voice.stop()
+    baseTextRef.current = typed
+    voice.start()
+  }
 
   useEffect(() => {
     if (sos.followUpDone) return
@@ -167,7 +174,7 @@ function FollowUp({ sos }) {
 
   function finish() {
     stopSpeaking()
-    voice.stop()
+    voice.abort()
     updateLocal(sos.id, { followUpDone: true })
     const answers = answersRef.current
     if (answers.length) {
@@ -181,7 +188,7 @@ function FollowUp({ sos }) {
 
   function next() {
     setTyped('')
-    voice.stop()
+    voice.abort()
     if (index + 1 < questions.length) setIndex(index + 1)
     else finish()
   }
@@ -232,17 +239,18 @@ function FollowUp({ sos }) {
       )}
 
       {voice.supported && (
-        <button className={'btn mic ' + (voice.listening ? 'listening' : '')} onClick={voice.toggle}>
+        <button className={'btn mic ' + (voice.listening ? 'listening' : '')} onClick={toggleMic}>
           <span className="mic-icon">{voice.listening ? '⏹' : '🎤'}</span>
           {voice.listening ? <Label ta="நிறுத்து" en="Stop listening" /> : <Label ta="பதிலை சொல்லுங்கள்" en="Say your answer" />}
         </button>
       )}
-      {voice.listening && voice.interim && <p className="interim">{voice.interim}</p>}
+      {voice.listening && <p className="interim">🎙️ கேட்கிறது… · Listening…</p>}
       {voice.error && <p className="en err">{voice.error}</p>}
       <div className="fu-type">
         <input
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
+          className={voice.listening ? 'is-listening' : ''}
           placeholder="பதில் எழுதுங்கள் / Type answer"
           onKeyDown={(e) => e.key === 'Enter' && typed.trim() && answer(typed)}
         />

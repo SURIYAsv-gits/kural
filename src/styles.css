@@ -151,3 +151,4 @@ textarea:focus { outline: none; border-color: var(--red); }
 .fu-skip { width: 100%; margin-top: 12px; background: transparent; color: var(--muted); border: 1px solid var(--navy-3); border-radius: 12px; padding: 12px; font-weight: 700; }
 .fu-thanks { text-align: center; border-color: var(--green); }
 .fu-loading { text-align: center; color: var(--muted); }
+textarea.is-listening, input.is-listening { border-color: var(--red) !important; box-shadow: 0 0 0 3px rgba(240,70,30,0.25); }

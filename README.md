@@ -123,6 +123,12 @@ npm run dev
 
 Open the link it prints (usually http://localhost:5173).
 
+Run the unit tests (voice text merge logic):
+
+```bash
+npm test
+```
+
 To test the real offline/PWA version:
 
 ```bash
@@ -159,7 +165,9 @@ api/_ai.js            shared Gemini/Groq code (not an endpoint)
 shared/followupFixed.js  question topics, quick answers, fixed questions
 shared/sosInput.js    input cleaning + empty-SOS check
 src/components/AfterSend.jsx  live status card + follow-up questions
-src/useTamilVoice.js  Tamil voice-to-text hook
+src/useTamilVoice.js  Tamil voice-to-text hook (one sentence per mic tap)
+src/voiceMerge.js     cleans voice results (Android repeats, 200-char cap)
+tests/                unit tests (npm test)
 src/speak.js          speak Tamil aloud
 src/localSOS.js       phone backup + last SOS id
 src/teams.js          rescue team names
