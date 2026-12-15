@@ -22,7 +22,21 @@ On the main screen (`/`) a person can:
    - Yellow box "Saved – will send when network returns" = no internet; it is queued on the phone and
      sent automatically when the internet comes back.
 
-`/dashboard` is a placeholder for the control room (coming in Part 3).
+## Control room (`/dashboard`)
+
+- **Live list** of every SOS from Firestore. New SOS appear by themselves, no refresh needed.
+- **Map** (Leaflet + OpenStreetMap, centred on Tamil Nadu). One pin per SOS with a location.
+  Pin colour = priority: red = critical, orange = high, yellow = medium, grey = unknown, green = rescued.
+  Click a pin to highlight its card. Click a card to zoom to its pin.
+- **Cards** are sorted by priority first, then the person waiting longest. Each card shows priority, people,
+  needs, message and how long they have been waiting.
+- **Assign team** (Boat team / Ambulance / Rescue team) saves `status: "assigned"` and `team`.
+  **Rescued** saves `status: "rescued"`; rescued cards turn green and move to the bottom.
+- **Top bar:** New / Assigned / Rescued counts, a filter, and a "Hide TEST records" switch.
+- Laptop: map left, list right. Phone: map on top, list below.
+
+No login yet. Note: if the `firestore.rules` from this repo are published, reading needs a logged-in user,
+so the dashboard will show "Cannot read SOS data" until login is added.
 
 All labels are in Tamil, with small English text under them.
 
@@ -50,6 +64,7 @@ They let anyone *create* a correctly shaped SOS, but only logged-in staff can *r
 - React Router
 - vite-plugin-pwa (service worker + manifest)
 - Firebase Firestore (free Spark plan)
+- Leaflet + OpenStreetMap (free map)
 - Hosting: Vercel (free plan)
 
 ## Run it on your computer
@@ -89,11 +104,13 @@ src/main.jsx          app start + routes
 src/firebase.js       Firebase setup + saveSOS()
 firestore.rules       Firestore security rules
 src/pages/SOS.jsx     victim SOS screen
-src/pages/Dashboard.jsx  control room placeholder
+src/pages/Dashboard.jsx  control room (map + live list)
+src/pages/dashboard.css  control room design
+src/needs.js          the 5 quick needs (shared)
 src/styles.css        design (red #F0461E, navy #0F1A2A)
 ```
 
 ## Next parts
 
 - Part 2: ✅ send SOS to Firebase (offline queue)
-- Part 3: control room dashboard with a map
+- Part 3: ✅ control room dashboard with a map

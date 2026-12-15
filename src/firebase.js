@@ -8,7 +8,11 @@ import {
   doc,
   setDoc,
   onSnapshot,
-  serverTimestamp
+  serverTimestamp,
+  collection,
+  query,
+  orderBy,
+  updateDoc
 } from 'firebase/firestore'
 
 const firebaseConfig = {
@@ -81,4 +85,36 @@ export function saveSOS(sos, { onSent, onError } = {}) {
     done = true
     unsub()
   }
+}
+
+// ---------- Control room (dashboard) ----------
+
+/** Live list of all SOS, newest first. Returns an unsubscribe function. */
+export function watchAllSOS(onData, onError) {
+  const q = query(collection(db, 'sos'), orderBy('createdAt', 'desc'))
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(
+        snap.docs.map((d) => {
+          // 'estimate' gives a time for SOS whose server timestamp is still pending
+          const data = d.data({ serverTimestamps: 'estimate' })
+          return {
+            ...data,
+            docId: d.id,
+            createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now()
+          }
+        })
+      )
+    },
+    onError
+  )
+}
+
+export function assignTeam(docId, team) {
+  return updateDoc(doc(db, 'sos', docId), { status: 'assigned', team, assignedAt: serverTimestamp() })
+}
+
+export function markRescued(docId) {
+  return updateDoc(doc(db, 'sos', docId), { status: 'rescued', rescuedAt: serverTimestamp() })
 }

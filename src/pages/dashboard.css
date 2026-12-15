@@ -1,0 +1,111 @@
+.dash { min-height: 100vh; display: flex; flex-direction: column; background: var(--navy); }
+.ta-sm { display: block; font-size: 0.7rem; color: var(--muted); font-weight: 500; margin-top: 1px; }
+
+/* top bar */
+.dash-top {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+  padding: 10px 16px; background: var(--navy-2); border-bottom: 1px solid var(--navy-3);
+}
+.dash-brand { display: flex; align-items: center; gap: 12px; }
+.dash-logo { background: var(--red); color: #fff; font-weight: 900; padding: 6px 10px; border-radius: 8px; text-decoration: none; letter-spacing: 1px; }
+.dash-title { font-weight: 800; font-size: 1.1rem; }
+.live { font-size: 0.75rem; font-weight: 700; color: var(--green); background: rgba(46,204,113,0.15); padding: 3px 10px; border-radius: 99px; }
+.live.off { color: var(--red); background: rgba(240,70,30,0.18); }
+
+.stats { display: flex; gap: 10px; }
+.stat { display: flex; align-items: center; gap: 8px; background: var(--navy); border: 1px solid var(--navy-3); border-radius: 12px; padding: 6px 12px; }
+.stat-n { font-size: 1.6rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.stat-l { font-size: 0.8rem; font-weight: 700; }
+.stat-new .stat-n { color: var(--red); }
+.stat-assigned .stat-n { color: #f5b82e; }
+.stat-rescued .stat-n { color: var(--green); }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-left: auto; }
+.seg { display: flex; background: var(--navy); border: 1px solid var(--navy-3); border-radius: 10px; overflow: hidden; }
+.seg button { background: transparent; color: var(--white); padding: 6px 12px; font-size: 0.85rem; font-weight: 700; }
+.seg button.on { background: var(--red); }
+.seg button.on .ta-sm { color: rgba(255,255,255,0.85); }
+.toggle { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--red); }
+
+/* body: phone = map on top, list below */
+.dash-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.map-wrap { position: relative; height: 45vh; min-height: 260px; }
+.map { position: absolute; inset: 0; background: #1d2b40; }
+.list { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+/* laptop = map left, list right */
+@media (min-width: 900px) {
+  .dash { height: 100vh; }
+  .dash-body { flex-direction: row; overflow: hidden; }
+  .map-wrap { flex: 1.4; height: auto; }
+  .list { flex: 1; max-width: 520px; overflow-y: auto; border-left: 1px solid var(--navy-3); }
+}
+
+.legend {
+  position: absolute; z-index: 500; left: 10px; bottom: 22px; display: flex; flex-wrap: wrap; gap: 8px;
+  background: rgba(15,26,42,0.88); padding: 6px 10px; border-radius: 10px; font-size: 0.75rem;
+}
+.legend span { display: flex; align-items: center; gap: 4px; }
+.dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; border: 1px solid #fff; }
+
+/* priority colours */
+.critical, .pin-critical, .badge-critical { background: #e8262b; }
+.high, .pin-high, .badge-high { background: #ff8a1f; }
+.medium, .pin-medium, .badge-medium { background: #f5d32e; color: #1a1a1a; }
+.unknown, .pin-unknown, .badge-unknown { background: #8a96a8; }
+.rescued, .pin-rescued { background: var(--green); }
+
+/* CSS map pins (teardrop) */
+.pin {
+  width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.5); transition: transform 0.15s;
+}
+.pin::after { content: ''; position: absolute; width: 8px; height: 8px; background: #fff; border-radius: 50%; top: 6px; left: 6px; }
+.pin-selected { transform: rotate(-45deg) scale(1.45); border-color: #0F1A2A; box-shadow: 0 0 0 4px #fff, 0 4px 10px rgba(0,0,0,0.6); }
+
+/* cards */
+.notice { background: var(--navy-2); border: 1px dashed var(--navy-3); padding: 16px; border-radius: 12px; text-align: center; color: var(--muted); }
+.notice.err { border-color: var(--red); color: #ffd2c7; text-align: left; }
+.notice p { margin: 6px 0 0; font-size: 0.85rem; }
+
+.sos-card {
+  background: var(--navy-2); border: 2px solid var(--navy-3); border-radius: 14px; padding: 12px;
+  cursor: pointer; scroll-margin: 12px; transition: border-color 0.15s, box-shadow 0.15s;
+}
+.sos-card.is-selected { border-color: var(--white); box-shadow: 0 0 0 3px var(--red); }
+.sos-card.is-rescued { background: #123524; border-color: #1f6b43; opacity: 0.9; }
+
+.card-head { display: flex; align-items: center; gap: 8px; }
+.badge { display: inline-block; padding: 3px 10px; border-radius: 8px; font-weight: 800; font-size: 0.85rem; color: #fff; }
+.badge .ta-sm { display: inline; color: inherit; opacity: 0.85; margin-left: 4px; }
+.status { font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; border: 1px solid currentColor; }
+.status-new { color: #ff9b85; }
+.status-assigned { color: #f5b82e; }
+.status-rescued { color: var(--green); }
+.ago { margin-left: auto; font-size: 0.85rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+
+.card-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.people { font-size: 1.15rem; font-weight: 800; }
+.people small { font-size: 0.75rem; color: var(--muted); font-weight: 500; }
+.noloc { font-size: 0.75rem; color: #ffb09d; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { background: var(--navy); border: 1px solid var(--navy-3); padding: 4px 8px; border-radius: 8px; font-size: 0.85rem; font-weight: 600; }
+.chip .ta-sm { display: inline; margin-left: 4px; }
+.msg { margin: 8px 0 0; font-size: 0.95rem; line-height: 1.4; }
+.team { margin-top: 8px; font-size: 0.85rem; font-weight: 700; color: #f5b82e; }
+
+.actions { display: flex; gap: 8px; margin-top: 10px; }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.act { flex: 1; border-radius: 10px; padding: 8px 10px; font-weight: 800; font-size: 0.9rem; color: #fff; min-height: 48px; }
+.act:disabled { opacity: 0.5; cursor: wait; }
+.act.assign { background: var(--navy-3); }
+.act.rescued { background: #1f9d55; }
+.act.rescued .ta-sm, .act.team-btn .ta-sm { color: rgba(255,255,255,0.85); }
+.act.team-btn { background: var(--red); }
+.act.cancel { background: transparent; border: 1px solid var(--muted); color: var(--muted); }
+.done { margin-top: 10px; color: var(--green); font-weight: 800; }
+.card-err { margin-top: 8px; color: #ff9b85; font-size: 0.8rem; }
+
+.leaflet-container { font: inherit; }

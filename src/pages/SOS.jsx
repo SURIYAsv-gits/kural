@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { saveSOS } from '../firebase.js'
+import { NEEDS } from '../needs.js'
 
-const NEEDS = [
-  { id: 'water', ta: 'தண்ணீர் உயர்கிறது', en: 'Water rising', icon: '🌊' },
-  { id: 'injury', ta: 'காயம்', en: 'Injury', icon: '🩹' },
-  { id: 'elderly', ta: 'முதியவர்', en: 'Elderly', icon: '🧓' },
-  { id: 'child', ta: 'குழந்தை', en: 'Child', icon: '🧒' },
-  { id: 'food', ta: 'உணவு தேவை', en: 'Need food', icon: '🍚' }
-]
 
 const STORAGE_KEY = 'kural_sos_list'
 const SpeechRecognition =
