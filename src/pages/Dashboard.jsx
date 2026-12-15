@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { watchAllSOSLive, assignTeam, markRescued, saveTriageAsOfficer, logout, deleteSOSMany } from '../officerFirebase.js'
+import { watchAllSOSLive, assignTeam, markRescued, saveTriageAsOfficer, logout, deleteSOSMany, importSmsSOS, mergeSmsCopy } from '../officerFirebase.js'
+import { parseSmsText } from '../../shared/sms.js'
 import { useAuthUser } from '../useAuthUser.js'
 import { isOfficerUser } from '../officers.js'
 import { formatPhone } from '../phone.js'
@@ -69,6 +70,7 @@ export default function DashboardGate() {
 
 function Dashboard({ user }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [list, setList] = useState([])
   // connecting | live | stale (server not reachable, last data) | error
   const [conn, setConn] = useState('connecting')
@@ -109,9 +111,24 @@ function Dashboard({ user }) {
     return () => clearInterval(t)
   }, [])
 
+  // SMS copies: if the same SOS also arrived over the internet, show ONE card and merge them.
+  const internetIds = useMemo(() => new Set(list.filter((s) => s.via !== 'sms').map((s) => s.docId)), [list])
+  const smsDuplicates = useMemo(() => list.filter((s) => s.via === 'sms' && internetIds.has(s.id)), [list, internetIds])
+  const merging = useRef(new Set())
+  useEffect(() => {
+    if (conn !== 'live') return
+    smsDuplicates.forEach((sms) => {
+      if (merging.current.has(sms.docId)) return
+      merging.current.add(sms.docId)
+      const internet = list.find((x) => x.docId === sms.id)
+      mergeSmsCopy(internet, sms).catch(() => merging.current.delete(sms.docId))
+    })
+  }, [smsDuplicates, conn, list])
+  const deduped = useMemo(() => list.filter((s) => !(s.via === 'sms' && internetIds.has(s.id))), [list, internetIds])
+
   const visible = useMemo(
-    () => (hideTest ? list.filter((s) => !isTestRecord(s)) : list),
-    [list, hideTest]
+    () => (hideTest ? deduped.filter((s) => !isTestRecord(s)) : deduped),
+    [deduped, hideTest]
   )
 
   const counts = useMemo(() => {
@@ -220,6 +237,9 @@ function Dashboard({ user }) {
               </button>
             ))}
           </div>
+          <button className="small-btn sms-btn" onClick={() => setImportOpen(true)}>
+            📩 Import SMS
+          </button>
           <button className="small-btn danger-btn" onClick={() => setConfirmDelete(true)}>
             🗑 Delete TEST records
           </button>
@@ -236,6 +256,22 @@ function Dashboard({ user }) {
           </label>
         </div>
       </header>
+      {importOpen && (
+        <ImportSmsDialog
+          officerEmail={user.email}
+          onClose={() => setImportOpen(false)}
+          onShow={(docId) => {
+            setImportOpen(false)
+            setHideTest(false)
+            setFilter('all')
+            setTimeout(() => {
+              const row = list.find((x) => x.docId === docId)
+              if (row) focusCard(row)
+              else setSelected(docId)
+            }, 300)
+          }}
+        />
+      )}
       {confirmDelete && <DeleteTestDialog list={list} live={conn === 'live'} onClose={() => setConfirmDelete(false)} />}
 
       <div className="dash-body">
@@ -381,6 +417,104 @@ function DeleteTestDialog({ list, live, onClose }) {
   )
 }
 
+const IMPORT_OUTCOME = {
+  created: '✓ Imported as a new SOS card (via SMS).',
+  'merged-existing': '✓ This SOS had already arrived over the internet. No duplicate was made: the card is now marked “via SMS”.',
+  'already-imported': '✓ This SMS was already imported earlier. No duplicate was made.'
+}
+
+function ImportSmsDialog({ officerEmail, onClose, onShow }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(null) // { outcome, docId, triage }
+  const [err, setErr] = useState('')
+  const parsed = useMemo(() => (text.trim() ? parseSmsText(text) : null), [text])
+  const d = parsed?.data
+
+  async function run() {
+    setBusy(true)
+    setErr('')
+    try {
+      const res = await importSmsSOS(d, text, officerEmail)
+      let triage = null
+      if (res.outcome === 'created') {
+        // same AI triage as every SOS: Gemini → Groq → rules (rules here if the server cannot be reached)
+        const input = { message: d.message, needs: d.needs, peopleCount: d.peopleCount }
+        try {
+          triage = await fetchAITriage(input)
+        } catch {
+          triage = triageByRules(input)
+        }
+        await saveTriageAsOfficer(res.docId, triage).catch(() => {})
+      }
+      setDone({ ...res, triage })
+    } catch (e) {
+      setErr(
+        e.code === 'permission-denied'
+          ? 'Not allowed by the Firestore rules. Publish the latest firestore.rules (they allow officers to import SMS).'
+          : 'Could not import: ' + (e.code || e.message)
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const needLabel = (id) => NEEDS.find((n) => n.id === id)?.en || id
+  return (
+    <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="imp-title">
+      <div className="modal wide">
+        <h2 id="imp-title">📩 Import SMS</h2>
+        <p className="ta-sm">SMS ஐ இங்கே ஒட்டவும் · Paste the SOS text message received on the control room phone.</p>
+        {done ? (
+          <>
+            <p className="ok">{IMPORT_OUTCOME[done.outcome]}</p>
+            {done.triage && (
+              <p>
+                Priority: <b>{PRIORITY[prio(done.triage.priority)].en}</b> ({SOURCE[done.triage.source] || done.triage.source})
+                {done.triage.summary_en && <> – {done.triage.summary_en}</>}
+              </p>
+            )}
+            <div className="actions">
+              <button className="act cancel" onClick={() => { setDone(null); setText('') }}>Import another</button>
+              <button className="act assign" onClick={() => onShow(done.docId)}>Show card</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <textarea
+              className="sms-input"
+              rows={4}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="KURAL SOS mxv1k9qa-8oy1g | 13.08270,80.27070 | 3p | WC | 9876543210 | thanni varudhu"
+              autoFocus
+            />
+            {parsed && (
+              <div className="sms-preview">
+                <div><span>SOS id</span><b>{d.sosId || '—'}</b></div>
+                <div><span>Location</span><b>{d.location ? `${d.location.lat}, ${d.location.lng}` : '—'}</b></div>
+                <div><span>People</span><b>{d.peopleCount}</b></div>
+                <div><span>Needs</span><b>{d.needs.length ? d.needs.map(needLabel).join(', ') : '—'}</b></div>
+                <div><span>Phone</span><b>{d.phone ? formatPhone(d.phone) : '—'}</b></div>
+                <div><span>Message</span><b>{d.message || '—'}</b></div>
+              </div>
+            )}
+            {parsed?.errors.map((e) => <p key={e} className="card-err">✗ {e}</p>)}
+            {parsed?.warnings.map((w) => <p key={w} className="warn-text small">⚠ {w}</p>)}
+            {err && <p className="card-err">{err}</p>}
+            <div className="actions">
+              <button className="act cancel" onClick={onClose} disabled={busy}>Cancel</button>
+              <button className="act team-btn" onClick={run} disabled={busy || !parsed || parsed.errors.length > 0}>
+                {busy ? 'Importing…' : 'Import'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function Stat({ k, n }) {
   return (
     <div className={'stat stat-' + k}>
@@ -449,6 +583,8 @@ function SOSCard({ s, now, selected, onSelect, dim }) {
           {PRIORITY[p].en} <span className="ta-sm">{PRIORITY[p].ta}</span>
         </span>
         <span className={'status status-' + st}>{STATUS[st].en}</span>
+        {s.via === 'sms' && <span className="via">📩 via SMS</span>}
+        {s.via === 'internet+sms' && <span className="via">🌐 + 📩 SMS</span>}
         <span className="ago">{timeAgo(s.createdAtMs, now)}</span>
       </div>
 

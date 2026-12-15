@@ -9,6 +9,7 @@ import { NEEDS } from '../needs.js'
 import { findTeam } from '../teams.js'
 import { Label, Row } from './Label.jsx'
 import { formatPhone } from '../phone.js'
+import { buildSmsText, smsLink, normalizeSmsNumber } from '../../shared/sms.js'
 
 /** Everything the victim sees after pressing "Send SOS". */
 export default function AfterSend({ saved, sendState, sendError, online, onConfirmed, onNew }) {
@@ -33,6 +34,8 @@ export default function AfterSend({ saved, sendState, sendError, online, onConfi
         team={live?.data?.team}
         liveError={!!live?.error}
       />
+
+      <SmsFallback sos={saved} confirmed={confirmed} sendState={sendState} online={online} />
 
       {canWatch && <FollowUp sos={saved} />}
 
@@ -127,6 +130,63 @@ function StatusCard({ sendState, sendError, confirmed, online, status, team, liv
       <span className="en small">A team will be assigned soon. விரைவில் குழு அனுப்பப்படும்.</span>
       {liveError ? <span className="en small">Live status not available on this device right now.</span> : <LiveDot />}
     </div>
+  )
+}
+
+const SMS_NUMBER = import.meta.env.VITE_KURAL_SMS_NUMBER || ''
+const SLOW_MS = 8000
+
+/**
+ * Level 2 (phone signal, no internet): offer to send the SOS as a normal SMS.
+ * Shown when offline, when sending failed, or when the SOS has not reached Firebase after 8 s.
+ * The SOS stays saved on the phone and still uploads by itself when the internet returns.
+ */
+function SmsFallback({ sos, confirmed, sendState, online }) {
+  const [slow, setSlow] = useState(false)
+  const [opened, setOpened] = useState(!!sos.smsOpenedAt)
+  useEffect(() => {
+    if (confirmed) return
+    const t = setTimeout(() => setSlow(true), SLOW_MS)
+    return () => clearTimeout(t)
+  }, [confirmed])
+
+  if (confirmed) return null
+  if (!(!online || slow || sendState === 'error' || sendState === 'waiting')) return null
+
+  const text = buildSmsText(sos)
+  const number = normalizeSmsNumber(SMS_NUMBER)
+  return (
+    <section className="card sms-card" aria-live="polite">
+      <h2>
+        <Label ta="இணையம் இல்லையா? SMS அனுப்புங்கள்" en="No internet? Send your SOS by SMS" />
+      </h2>
+      <a
+        className="btn sms"
+        href={smsLink(number, text)}
+        onClick={() => {
+          updateLocal(sos.id, { smsOpenedAt: new Date().toISOString() })
+          setOpened(true)
+        }}
+      >
+        <span className="ta">📩 SMS மூலம் அனுப்பு</span>
+        <span className="en">Send by SMS</span>
+      </a>
+      {opened && (
+        <p className="en ok-text">
+          SMS app opened – press <b>Send</b> there. · SMS செயலியில் “அனுப்பு” அழுத்தவும்.
+        </p>
+      )}
+      {number ? (
+        <p className="en">To control room: {number}</p>
+      ) : (
+        <p className="en err">Control room SMS number is not set yet – type it in your SMS app.</p>
+      )}
+      <p className="sms-text">{text}</p>
+      <p className="en">
+        Your SOS is also saved on this phone and will be sent by itself when the internet returns. · இணையம் வந்ததும் தானாக
+        அனுப்பப்படும்.
+      </p>
+    </section>
   )
 }
 

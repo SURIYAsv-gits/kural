@@ -154,3 +154,15 @@
 .notice.warn { border-color: #f5b82e; color: #f5d27a; text-align: left; }
 .sos-card.is-stale { opacity: 0.55; filter: grayscale(0.6); }
 .modal .warn-text { color: #f5d27a; font-weight: 800; }
+
+/* Part 7: SMS mode */
+.sms-btn { color: #9fd0ff; border-color: #2e5a8a; }
+.via { font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: rgba(46,139,255,0.18); color: #9fd0ff; white-space: nowrap; }
+.modal.wide { max-width: 620px; }
+.sms-input { width: 100%; margin-top: 10px; border-radius: 12px; border: 2px solid var(--navy-3); background: var(--navy); color: #fff; padding: 10px; font: inherit; font-family: ui-monospace, monospace; font-size: 0.9rem; resize: vertical; }
+.sms-input:focus { outline: none; border-color: var(--red); }
+.sms-preview { margin-top: 10px; display: grid; grid-template-columns: 1fr; gap: 4px; background: var(--navy); border: 1px solid var(--navy-3); border-radius: 10px; padding: 10px; font-size: 0.85rem; }
+.sms-preview div { display: flex; gap: 10px; }
+.sms-preview span { width: 80px; flex-shrink: 0; color: var(--muted); }
+.sms-preview b { word-break: break-word; }
+.warn-text.small { font-size: 0.8rem; margin: 6px 0 0; color: #f5d27a; }

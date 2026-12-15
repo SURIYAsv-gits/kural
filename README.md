@@ -113,6 +113,32 @@ Officers must log in (see "Security + login" above).
 
 All labels are in Tamil, with small English text under them.
 
+## SMS mode (Part 7 – phone signal but no internet)
+
+Free: it uses the phone's own SMS app (normal SMS charges from the carrier). No paid SMS service.
+
+**Victim's phone**
+- If the SOS cannot reach Firebase (no internet, send failed, or not confirmed after 8 seconds),
+  a big **"SMS மூலம் அனுப்பு / Send by SMS"** button appears.
+- It opens the SMS app (`sms:` link, Android + iPhone) with a ready message to the control-room number:
+  `KURAL SOS <short id> | <lat>,<lng> | <people>p | <needs> | <phone> | <message>`
+  e.g. `KURAL SOS mxof2o6f-rdtw3 | 13.08270,80.27070 | 3p | WC | 9876543210 | thanni varudhu`
+  Needs codes: W water, I injury, E elderly, C child, F food. `-` = empty. Kept under 160 characters
+  (the message is shortened with "…"). Tamil text is sent as a longer multi-part SMS.
+- The SOS stays saved on the phone and still sends by itself when the internet returns.
+
+**Control-room number:** set the Vercel environment variable `VITE_KURAL_SMS_NUMBER`
+(e.g. `9876543210`), then **redeploy** (VITE_ values are built into the app).
+If it is not set, the SMS app opens with no number and the screen asks the person to type it.
+
+**Dashboard: 📩 Import SMS**
+- Paste the SMS text → preview of what was read → **Import**. It becomes a normal card marked
+  "📩 via SMS" and gets AI priority (Gemini → Groq → rules).
+- Bad or partial text: clear errors (✗) block import; warnings (⚠) still allow it and keep what was read.
+- No duplicates: the same SMS twice → "already imported". If the same SOS id arrives over the
+  internet (before or after), the two are merged into one card ("🌐 + 📩 SMS"), keeping the team and status.
+- SMS cards are saved as `sos/SMS-<SOS id>` (only officers can create them – see `firestore.rules`).
+
 ## Works offline
 
 KURAL is a **PWA** (Progressive Web App). After you open it once, it can be
@@ -205,6 +231,7 @@ src/pages/Login.jsx   officer login
 src/phone.js          Indian phone number check
 firebase.json         emulator config (for rules tests)
 shared/triageRules.js Tamil/Tanglish/English keyword rules
+shared/sms.js         SMS text build/parse, sms: link, short SOS id
 src/styles.css        design (red #F0461E, navy #0F1A2A)
 ```
 
@@ -213,6 +240,7 @@ src/styles.css        design (red #F0461E, navy #0F1A2A)
 - Part 4: ✅ AI priority with Gemini → Groq → rules backup
 - Part 5: ✅ AI follow-up questions + live status for the victim
 - Part 6: ✅ security rules, officer login, phone number
+- Part 7: ✅ SMS mode (no internet) + Import SMS on the dashboard
 
 - Part 2: ✅ send SOS to Firebase (offline queue)
 - Part 3: ✅ control room dashboard with a map

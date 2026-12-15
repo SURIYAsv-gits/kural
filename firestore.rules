@@ -46,6 +46,29 @@ service cloud.firestore {
         && (request.resource.data.location == null || request.resource.data.location is map)
         && validPhone(request.resource.data);
 
+      // Officers import an SOS that arrived by SMS (no internet on the victim's phone).
+      // Stored as "SMS-<original SOS id>" so it never clashes with the victim's own upload;
+      // the dashboard merges the two when both exist.
+      allow create: if isOfficer()
+        && sosId == 'SMS-' + request.resource.data.id
+        && request.resource.data.keys().hasAll(['id', 'createdAt', 'location', 'peopleCount', 'needs', 'message', 'status', 'priority', 'ownerUid', 'via'])
+        && request.resource.data.keys().hasOnly(['id', 'createdAt', 'location', 'peopleCount', 'needs', 'message', 'status', 'priority', 'ownerUid', 'via', 'phone', 'importedAt', 'importedBy', 'smsRaw'])
+        && request.resource.data.via == 'sms'
+        && request.resource.data.ownerUid == ''
+        && request.resource.data.status == 'new'
+        && request.resource.data.priority == 'unknown'
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.peopleCount is int
+        && request.resource.data.peopleCount >= 1
+        && request.resource.data.peopleCount <= 999
+        && request.resource.data.needs is list
+        && request.resource.data.needs.size() <= 10
+        && request.resource.data.message is string
+        && request.resource.data.message.size() <= 1000
+        && (request.resource.data.location == null || request.resource.data.location is map)
+        && (!('smsRaw' in request.resource.data) || request.resource.data.smsRaw.size() <= 2000)
+        && validPhone(request.resource.data);
+
       // Read one SOS: officers, or the victim who owns it (live status).
       // "resource == null" lets the phone start listening a moment before its new SOS reaches the server.
       allow get: if isOfficer()

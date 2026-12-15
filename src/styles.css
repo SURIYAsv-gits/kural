@@ -171,3 +171,10 @@ textarea.is-listening, input.is-listening { border-color: var(--red) !important;
 .login-err { margin: 0; }
 .login-back { color: var(--muted); font-size: 0.85rem; text-align: center; }
 .btn:disabled { opacity: 0.6; cursor: wait; }
+
+/* Part 7: SMS fallback */
+.sms-card { border: 2px solid #2e8bff; }
+.btn.sms { background: #2e8bff; min-height: 72px; text-decoration: none; margin-bottom: 10px; }
+.btn.sms .ta { font-size: 1.3rem; }
+.sms-text { font-family: ui-monospace, monospace; font-size: 0.78rem; background: var(--navy); border: 1px dashed var(--navy-3); border-radius: 8px; padding: 8px; word-break: break-word; color: var(--muted); }
+.ok-text { color: var(--green) !important; font-weight: 700; }

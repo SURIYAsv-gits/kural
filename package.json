@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/voiceMerge.test.js tests/api.test.js",
+    "test": "node --test tests/voiceMerge.test.js tests/api.test.js tests/sms.test.js",
     "test:rules": "firebase emulators:exec --only auth,firestore --project demo-kural 'node --test --test-concurrency=1 tests/rules.test.js'"
   },
   "dependencies": {

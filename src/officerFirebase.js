@@ -26,6 +26,8 @@ import {
   updateDoc,
   deleteDoc,
   getDocFromServer,
+  setDoc,
+  Timestamp,
   serverTimestamp
 } from 'firebase/firestore'
 import { firebaseConfig, saveTriage as saveTriageWith } from './firebase.js'
@@ -166,3 +168,76 @@ export async function deleteSOSMany(docIds, onProgress) {
   }
   return { deleted, failed }
 }
+
+// ---------- SMS mode ----------
+const smsDocId = (sosId) => 'SMS-' + sosId
+
+/**
+ * Import a parsed SMS (from shared/sms.js parseSmsText). Never creates a duplicate:
+ * - same SOS already arrived over the internet → mark it "also via SMS" (no new card)
+ * - same SMS already imported → nothing new
+ * - otherwise → new card "SMS-<id>"
+ * Returns { outcome: 'created'|'merged-existing'|'already-imported', docId }.
+ */
+export async function importSmsSOS(data, rawText, officerEmail) {
+  const sosId = data.sosId || `NOID-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  if (data.sosId) {
+    const internet = await getDocFromServer(doc(officerDb, 'sos', sosId))
+    if (internet.exists()) {
+      const via = internet.data().via
+      if (via !== 'internet+sms') {
+        await updateDoc(doc(officerDb, 'sos', sosId), { via: 'internet+sms', smsImportedAt: serverTimestamp() })
+      }
+      return { outcome: 'merged-existing', docId: sosId }
+    }
+    const old = await getDocFromServer(doc(officerDb, 'sos', smsDocId(sosId)))
+    if (old.exists()) return { outcome: 'already-imported', docId: smsDocId(sosId) }
+  }
+  const docId = smsDocId(sosId)
+  const record = {
+    id: sosId,
+    createdAt: Timestamp.fromMillis(data.createdAtMs && data.createdAtMs < Date.now() + 60000 ? data.createdAtMs : Date.now()),
+    location: data.location ? { lat: data.location.lat, lng: data.location.lng } : null,
+    peopleCount: data.peopleCount || 1,
+    needs: data.needs || [],
+    message: (data.message || '').slice(0, 1000),
+    status: 'new',
+    priority: 'unknown',
+    ownerUid: '',
+    via: 'sms',
+    importedAt: serverTimestamp(),
+    importedBy: officerEmail || '',
+    smsRaw: String(rawText || '').slice(0, 2000)
+  }
+  if (data.phone) record.phone = data.phone
+  await setDoc(doc(officerDb, 'sos', docId), record)
+  return { outcome: 'created', docId }
+}
+
+/**
+ * The victim's internet SOS arrived after its SMS copy was imported: keep ONE card.
+ * Copies what the officer already did on the SMS card (team, rescued) and the phone number,
+ * then deletes the SMS copy. Safe to run twice (e.g. two officers at once).
+ */
+export async function mergeSmsCopy(internetRow, smsRow) {
+  const patch = { via: 'internet+sms', smsImportedAt: smsRow.importedAt || serverTimestamp() }
+  const rank = { new: 0, assigned: 1, rescued: 2 }
+  if ((rank[smsRow.status] || 0) > (rank[internetRow.status] || 0)) {
+    patch.status = smsRow.status
+    if (smsRow.team) patch.team = smsRow.team
+    if (smsRow.assignedAt) patch.assignedAt = smsRow.assignedAt
+    if (smsRow.rescuedAt) patch.rescuedAt = smsRow.rescuedAt
+  }
+  if (!internetRow.phone && smsRow.phone) patch.phone = smsRow.phone
+  try {
+    await updateDoc(doc(officerDb, 'sos', internetRow.docId), patch)
+  } catch (e) {
+    if (e.code !== 'not-found') throw e
+  }
+  try {
+    await deleteDoc(doc(officerDb, 'sos', smsRow.docId))
+  } catch (e) {
+    if (e.code !== 'not-found') throw e
+  }
+}
+

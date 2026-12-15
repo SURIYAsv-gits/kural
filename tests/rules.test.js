@@ -6,7 +6,7 @@ import { initializeApp, deleteApp } from 'firebase/app'
 import { getAuth, connectAuthEmulator, signInAnonymously, createUserWithEmailAndPassword, signOut } from 'firebase/auth'
 import {
   getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, updateDoc, deleteDoc, getDocs,
-  collection, serverTimestamp, arrayUnion, terminate
+  collection, serverTimestamp, arrayUnion, terminate, Timestamp
 } from 'firebase/firestore'
 
 const PROJECT = 'demo-kural'
@@ -119,6 +119,28 @@ test('officer can manage an old SOS without ownerUid; victims cannot read it', a
   await ok(deleteDoc(doc(officer.db, 'sos', 'OLD')))
   await ok(getDoc(doc(officer.db, 'sos', 'P')))
   await ok(deleteDoc(doc(officer.db, 'sos', 'P')))
+})
+
+test('SMS import: only officers, only as SMS-<id>, strict shape; victims cannot read it', async () => {
+  const sms = (extra = {}) => ({
+    id: 'SOS-1797315091406-abcde', createdAt: Timestamp.fromMillis(1797315091406), location: { lat: 13, lng: 80 },
+    peopleCount: 3, needs: ['water'], message: 'TEST via sms', status: 'new', priority: 'unknown', ownerUid: '',
+    via: 'sms', phone: '9876543210', importedAt: serverTimestamp(), importedBy: OFFICER, smsRaw: 'KURAL SOS …', ...extra
+  })
+  await ok(setDoc(doc(officer.db, 'sos', 'SMS-SOS-1797315091406-abcde'), sms()))
+  await denied(setDoc(doc(officer.db, 'sos', 'SOS-1797315091406-zzzzz'), sms({ id: 'SOS-1797315091406-zzzzz' })))
+  await denied(setDoc(doc(officer.db, 'sos', 'SMS-SOS-1-x'), sms({ id: 'SOS-1-x', status: 'rescued' })))
+  await denied(setDoc(doc(officer.db, 'sos', 'SMS-SOS-1-y'), sms({ id: 'SOS-1-y', ownerUid: officer.uid })))
+  await denied(setDoc(doc(officer.db, 'sos', 'SMS-SOS-1-z'), sms({ id: 'SOS-1-z', extra: 1 })))
+  await denied(setDoc(doc(victim.db, 'sos', 'SMS-SOS-1-v'), sms({ id: 'SOS-1-v' })))
+  await denied(setDoc(doc(stranger.db, 'sos', 'SMS-SOS-1-s'), sms({ id: 'SOS-1-s' })))
+  await denied(getDoc(doc(victim.db, 'sos', 'SMS-SOS-1797315091406-abcde')))
+  // officer merges: marks the internet SOS as "also via SMS", copies status, deletes the SMS copy
+  await ok(setDoc(doc(victim.db, 'sos', 'M1'), { ...newSOS(victim.uid), id: 'M1' }))
+  await ok(updateDoc(doc(officer.db, 'sos', 'M1'), { via: 'internet+sms', status: 'assigned', team: 'Boat team' }))
+  await ok(getDoc(doc(victim.db, 'sos', 'M1')))
+  await ok(deleteDoc(doc(officer.db, 'sos', 'SMS-SOS-1797315091406-abcde')))
+  await ok(deleteDoc(doc(officer.db, 'sos', 'M1')))
 })
 
 test('other collections are closed', async () => {
