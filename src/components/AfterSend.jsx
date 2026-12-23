@@ -85,7 +85,7 @@ function StatusCard({ sendState, sendError, confirmed, online, status, team, liv
       <div className="saved-banner failed" role="alert">
         <div className="tick">!</div>
         <Label ta="அனுப்ப முடியவில்லை – கைபேசியில் சேமிக்கப்பட்டது" en="Could not send – saved on this phone" />
-        <span className="en small">Error: {sendError}. Please call 112.</span>
+        <span className="en small">{sendError ? `Error: ${sendError}. ` : ""}Please call 112.</span>
       </div>
     )
   }
@@ -317,7 +317,7 @@ function FollowUp({ sos }) {
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           className={voice.listening ? 'is-listening' : ''}
-          placeholder="பதில் எழுதுங்கள் / Type answer"
+          placeholder="பதில் / Answer"
           onKeyDown={(e) => e.key === 'Enter' && typed.trim() && answer(typed)}
         />
         <button className="fu-send" disabled={!typed.trim()} onClick={() => answer(typed)}>

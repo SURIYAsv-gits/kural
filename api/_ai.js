@@ -233,6 +233,12 @@ export function jsonPost(fn) {
     }
     const body = await readBody(req)
     if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, { error: 'Send a JSON object' })
-    return send(res, 200, await fn(body))
+    try {
+      return send(res, 200, await fn(body))
+    } catch {
+      // never crash the function: the phone falls back to its own keyword rules on an error
+      console.warn('[api] unexpected error') // no victim text, no keys
+      return send(res, 500, { error: 'Server error. Please try again.' })
+    }
   }
 }

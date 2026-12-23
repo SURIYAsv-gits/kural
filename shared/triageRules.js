@@ -37,11 +37,14 @@ const has = (text, words) => words.some((w) => hit(text, w))
 const MASKS = [
   [' drinkwater ', ['kudikka thanni', 'kudikka thani', 'kudi thanni', 'kudineer', 'kudi neer', 'குடிக்க தண்ணீர்', 'குடிக்க தண்ணி',
     'குடிநீர்', 'drinking water', 'water to drink', 'water bottle', 'need water', 'thanni venum', 'thanni vendum',
-    'தண்ணீர் வேண்டும்', 'தண்ணி வேணும்', 'தண்ணீர் தேவை']],
+    'தண்ணீர் வேண்டும்', 'தண்ணி வேணும்', 'தண்ணீர் தேவை', 'thanni illa', 'thanni ille', 'thani illa', 'தண்ணி இல்ல',
+    'தண்ணீர் இல்லை', 'no water', 'no drinking water']],
+  [' fstation ', ['fire station', 'fire service', 'fire engine', 'fire brigade']],
+  [' bdonate ', ['blood donation', 'blood donor', 'blood bank', 'need blood']],
   [' nopower ', ['current illa', 'current ille', 'current illai', 'கரண்ட் இல்ல', 'power cut', 'no power', 'no electricity',
     'மின்சாரம் இல்லை', 'மின்சாரம் இல்ல']],
   [' notsafe ', ['not safe', 'safe illa', 'safe ille', 'safe illai', 'பாதுகாப்பு இல்லை', 'பாதுகாப்பு இல்ல', 'unsafe']],
-  [' noinj ', ['no injury', 'no injuries', 'no one injured', 'nobody injured', 'no one hurt', 'nobody hurt', 'not injured',
+  [' noinj ', ['no one is injured', 'nobody is injured', 'no one is hurt', 'nobody is hurt', 'no injury', 'no injuries', 'no one injured', 'nobody injured', 'no one hurt', 'nobody hurt', 'not injured',
     'kaayam illa', 'kayam illa', 'காயம் இல்லை', 'காயம் இல்ல']],
   [' minorwnd ', ['minor injury', 'minor injuries', 'small injury', 'small cut', 'minor cut', 'small wound', 'scratch',
     'சிறிய காயம்', 'சின்ன காயம்', 'chinna kaayam', 'chinna kayam', 'chinna adi', 'sprain', 'சுளுக்கு', 'sulukku']],
@@ -51,7 +54,7 @@ const MASKS = [
 ]
 
 // ---------- emergency types ----------
-const TRAPPED = ['சிக்கி', 'மாட்டி', 'sikki', 'maatti', 'matti', 'trapped', 'stuck', 'cannot get out', 'cant get out',
+const TRAPPED = ['சிக்கி', 'மாட்டி', 'sikki', 'maatti', 'matti', 'maatik', 'mattik', 'trapped', 'stuck', 'cannot get out', 'cant get out',
   'can t get out', 'unable to get out', 'veliya vara mudiyala', 'veliya poga mudiyala', 'வெளியே வர முடிய', 'வெளியே போக முடிய']
 const INSIDE = [...TRAPPED, 'inside', '=ulla', '=ulle', '=ullae', '=உள்ளே', '=உள்ள', 'people in the house', 'kids inside']
 const UNDER = ['under', 'அடியில்', 'கீழே', 'adiyil', 'adila', '=keezha', 'buried', 'புதைந்', 'pudhanju', 'pudhainju', 'mann moodi']
@@ -59,44 +62,46 @@ const UNDER = ['under', 'அடியில்', 'கீழே', 'adiyil', 'adil
 const FLOOD_HIGH = ['தண்ணி', 'தண்ணீர் உயர', 'தண்ணீர் வீட்டு', 'வெள்ளம்', 'thanni', '=thani', 'vellam', 'water rising', 'flood',
   'வீட்டுக்குள்', 'veetukulla', 'veetukkulla', 'water entering', 'water inside', 'water in house', 'water in the house',
   'water coming in', 'water came in', 'இடுப்பு அளவு', 'முழங்கால் அளவு', 'waist level', 'knee level', 'water level']
-const FLOOD_CRIT = ['மார்பு அளவு', 'கழுத்து', 'தலைக்கு மேல்', 'chest level', 'neck level', 'above head', 'kazhuthu', 'kaluthu',
+const FLOOD_CRIT = ['மார்பு அளவு', 'கழுத்து அளவு', 'கழுத்து வரை', 'கழுத்துக்கு', 'தலைக்கு மேல்', 'chest level', 'neck level',
+  'above head', 'kazhuthu alavu', 'kazhuthu varai', 'kaluthu alavu', 'kaluthu varai', 'kazhuthu mattam',
   'neck deep', 'up to neck', 'மூழ்கு', 'மூழ்கி', 'அடித்து செல்', 'moozh', 'muzhg', 'drown', 'washed away', 'on roof',
   'on the roof', 'stuck on roof', 'rooftop', 'roof top', 'koorai mela', 'கூரை மேல்', 'கூரையில்']
 const FIRE = ['=தீ', 'தீ பிடி', 'தீப்பிடி', 'தீ விபத்து', 'தீயில்', 'தீ எரி', 'நெருப்பு', 'புகை', 'theeppidi', 'theepidi',
-  'thee pidi', 'thee pudi', 'theepudi', '=thee', 'neruppu', '=pugai', '=pogai', 'fire', 'smoke', 'burning', 'flames']
-const COLLAPSE = ['இடிந்து', 'இடிஞ்சு', 'இடிந்த', 'இடிபாடு', 'idinju', 'idinjuchu', 'idindhu', 'collapse', 'debris', 'rubble',
+  'thee pidi', 'thee pudi', 'theepudi', '=thee', 'neruppu', '=pugai', '=pogai', 'fire', 'smoke', 'burning', 'flames',
+  'gas leak', 'cylinder blast', 'cylinder vedi', 'சிலிண்டர் வெடி', 'explosion', 'blast']
+const COLLAPSE = ['இடிந்து', 'இடிஞ்சு', 'இடிந்த', 'இடிபாடு', 'idinju', 'idinjuchu', 'idindhu', 'collaps', 'debris', 'rubble',
   'building fell', 'wall fell', 'roof fell', 'சுவர் விழுந்', 'suvar vizhundhu', 'house fell', 'veedu vizhundhu']
-const LANDSLIDE = ['நிலச்சரிவு', 'மண் சரிவு', 'மண்சரிவு', 'landslide', 'land slide', 'mudslide', 'nilacharivu', 'man sarivu',
+const LANDSLIDE = ['நிலச்சரிவு', 'மண் சரிவு', 'மண்சரிவு', 'landslide', 'land slide', 'mudslide', 'nilacharivu', 'nilachaarivu', 'man sarivu',
   'mann sarivu']
 const CYCLONE = ['புயல்', 'puyal', 'cyclone', 'storm', 'strong wind', 'heavy wind', 'மரம் விழுந்', 'மரம் சாய்ந்',
-  'maram vizhundhu', 'maram vizhunthu', 'maram saanju', 'fallen tree', 'tree fell', 'tree fallen', 'tree has fallen']
-const CYCLONE_HIGH = ['tree on house', 'tree on the house', 'tree fell on', 'roof blown', 'roof flew', 'koorai paranthu',
+  'maram vizhundhu', 'maram vizhunthu', 'maram veedu mela', 'maram saanju', 'fallen tree', 'tree fell', 'tree fallen', 'tree has fallen']
+const CYCLONE_HIGH = ['maram veedu mela', 'tree on house', 'tree on the house', 'tree fell on', 'roof blown', 'roof flew', 'koorai paranthu',
   'கூரை பறந்']
 const ELECTRIC_CRIT = ['கரண்ட் ஷாக்', 'கரண்ட் அடி', 'மின்சாரம் தாக்', 'மின் அதிர்ச்சி', 'current shock', 'current adi',
-  'karant shock', 'shock adi', 'electric shock', 'electrocut', 'got shock', 'got a shock', 'shock aayiduchu']
-const ELECTRIC_HIGH = ['live wire', 'power line', 'மின் கம்பி', 'min kambi', 'current wire', 'wire fell', 'கம்பி அறுந்',
+  'karant shock', 'shock adi', 'electric shock', 'electrik shock', 'current shok', 'shok adi', 'electrocut', 'got shock', 'got a shock', 'shock aayiduchu']
+const ELECTRIC_HIGH = ['live wire', 'power line', 'electric post', 'current post', 'current kambam', 'மின் கம்பம்', 'மின் கம்பி', 'min kambi', 'current wire', 'wire fell', 'கம்பி அறுந்',
   'kambi arundhu']
 const SNAKE = ['பாம்பு', 'paambu', 'pambu', 'snake', 'தேள்', '=thel', 'scorpion', 'விஷப்பூச்சி']
-const MISSING = ['காணவில்லை', 'காணோம்', 'காணாமல்', 'kaanom', '=kanom', 'kaanavillai', 'kaanala', 'missing', 'lost child',
+const MISSING = ['காணவில்லை', 'காணோம்', 'காணாமல்', 'kaanom', '=kanom', 'kaanavillai', 'kaanavilla', 'kanavilla', 'kaanala', 'missing', 'lost child',
   'cannot find', 'cant find', 'can t find', 'not found']
-const ACCIDENT = ['விபத்து', 'accident', 'vibathu', 'vibaththu', 'vibatthu', 'crash', 'hit by', 'collision', 'vandi idich']
+const ACCIDENT = ['விபத்து', 'accid', 'acident', 'aksident', 'vibathu', 'vibaththu', 'vibatthu', 'crash', 'hit by', 'collision', 'vandi idich']
 const INJURY = ['காயம்', 'அடிபட்', 'எலும்பு', 'kaayam', '=kayam', 'adipattu', 'adi pattu', 'injur', 'hurt', 'fracture',
   'broken leg', 'broken hand', 'broken arm', 'wound', 'burns', 'burnt', 'கால் உடைந்', 'kai odanju', 'kaal odanju']
 const BREATHING = ['மூச்சு', 'சுவாச', 'moochu', 'mochu', 'breath', 'choking', 'suffocat']
-const UNCONSCIOUS = ['மயக்கம்', 'மயங்கி', 'நினைவில்லை', 'நினைவு இல்லை', 'mayakkam', 'mayakam', 'mayangi', 'unconscious',
+const UNCONSCIOUS = ['மயக்கம்', 'மயங்கி', 'நினைவில்லை', 'நினைவு இல்லை', 'mayakkam', 'mayakam', 'mayangi', 'unconscious', 'unconcious', 'unconsious',
   'fainted', 'not responding', 'not waking', 'pesa maatengiraar', 'பேச்சு மூச்சு இல்லை']
-const BLEEDING = ['ரத்தம்', 'இரத்தம்', 'ratham', 'rattham', 'blood', 'bleeding']
-const HEART = ['நெஞ்சு வலி', 'மாரடைப்பு', 'heart attack', 'hart attack', 'chest pain', 'nenju vali', 'maaradaippu', 'heart pain']
+const BLEEDING = ['ரத்தம்', 'இரத்தம்', 'ratham', 'rattham', 'blood', 'bleed', 'bleding']
+const HEART = ['நெஞ்சு வலி', 'நெஞ்சுவலி', 'நெஞ்சுல வலி', 'nenjula vali', 'nenjil vali', 'மாரடைப்பு', 'heart attack', 'heartattack', 'nenjuvali', 'hart attack', 'chest pain', 'nenju vali', 'maaradaippu', 'heart pain']
 const SEIZURE = ['வலிப்பு', 'valippu', 'seizure', '=fits']
 const LABOUR = ['பிரசவ', 'prasavam', 'prasava vali', 'labour', 'labor pain', 'delivery pain', 'water broke', 'baby coming']
 const DYING = ['dying', '=dead', 'இறந்', 'சாகப்', 'சாகும்', 'சாக போ', '=saaga', '=chaaga', 'poison', 'விஷம்', '=visham']
 const SUPPLIES = ['உணவு', 'சாப்பாடு', 'பசி', 'மருந்து', 'மாத்திரை', '=பால்', 'sapadu', 'saapadu', 'saappadu', 'unavu', '=pasi',
   'marundhu', 'marunthu', 'mathirai', 'maathirai', '=paal', 'food', 'hungry', 'medicine', 'tablet', 'insulin', 'milk',
-  'drinkwater', 'blanket', 'shelter', 'nopower', 'bpressure', 'groceries', 'ration']
+  'drinkwater', 'bdonate', 'blanket', 'shelter', 'nopower', 'bpressure', 'groceries', 'ration']
 const SAFE = ['we are safe', 'naanga safe', 'all safe', 'everyone safe', 'everyone is safe', 'all are safe', 'safe now',
   'safe aa', 'safe ah', 'safe a irukom', 'பாதுகாப்பாக', 'பாதுகாப்பா', 'no problem', 'problem illa', 'prachanai illa',
-  'பிரச்சனை இல்லை', 'reached camp', 'reached safely', '=safe']
-const INFO = ['information', '=info', 'enquiry', 'inquiry', 'where is the camp', 'where is camp', 'where is the relief camp', 'nearest camp', 'enga camp',
+  'பிரச்சனை இல்லை', 'reached camp', 'reached safely', 'all fine', '=safe']
+const INFO = ['information', '=info', 'enquiry', 'inquiry', 'want to know', 'camp address', 'where is the camp', 'where is camp', 'where is the relief camp', 'nearest camp', 'enga camp',
   'camp enga', 'முகாம் எங்கே', 'முகாம் எங்கு', 'just asking', 'thagaval', 'தகவல்', 'helpline number', 'weather update',
   'is it safe to']
 
@@ -193,7 +198,9 @@ export function detectEmergency(body = {}) {
     .map(([id, level]) => ({ id, level, en: TYPE_BY_ID[id].en, ta: TYPE_BY_ID[id].ta }))
     .sort((a, b) => b.level - a.level)
   const notSafe = has(text, [' notsafe '])
-  return { types, vulnerable: [...vulnerable], people, safe: !notSafe && has(text, SAFE), info: has(text, INFO), notSafe }
+  const stuckHome = has(text, ['stuck at home', 'stuck in house', 'stuck in the house', 'stuck inside the house', 'just stuck',
+    'veetla maatik', 'veetla sikki', 'வீட்டில் சிக்கி', 'வீட்டில் மாட்டி'])
+  return { types, vulnerable: [...vulnerable], people, safe: !notSafe && has(text, SAFE), info: has(text, INFO), notSafe, stuckHome }
 }
 
 const NO_DETAILS = {
@@ -220,6 +227,8 @@ export function triageByRules(body = {}) {
     level = e.types[0].level
     // "stuck but safe": safe + only water / trapped / cyclone → medium
     if (e.safe && level === 2 && ids.every((id) => ['flood', 'trapped', 'cyclone'].includes(id))) level = 1
+    // "just stuck at home" with no danger named → medium
+    if (level === 2 && ids.length === 1 && ids[0] === 'trapped' && e.stuckHome) level = 1
     // more people / vulnerable person → one level up (never above critical)
     if (level >= 1 && level < 3 && (e.vulnerable.length || e.people >= 5)) {
       level++

@@ -44,8 +44,26 @@ when the internet comes back.
 They are only used on the server, never in the app code. Optional: `GEMINI_MODEL`, `GROQ_MODEL` to change models.
 For local testing, put them in a `.env.local` file (it is not committed) and run `npm run dev`.
 
-**Empty SOS:** if there is no message and no quick button, the priority is set to **medium** (never low) and the
-dashboard card shows **"📞 No details – call back"**. Unclear messages are also never marked low.
+**All emergency types:** flood, fire / smoke, building collapse, medical (heart attack, cannot breathe,
+unconscious, heavy bleeding, labour), injury / accident, landslide, cyclone / fallen tree, electric shock,
+snake bite, missing person, elderly or child alone, and food / water / medicine – in Tamil, Tanglish and English
+(e.g. "தீ", "theeppidichu", "மூச்சு விட முடியல", "heart attack", "கரண்ட் ஷாக்", "பாம்பு கடி").
+
+**Priority rules** (the same text is in the AI prompt and in the keyword rules, so they agree):
+
+| Priority | When |
+|---|---|
+| 🔴 Critical | life in danger now: cannot breathe, unconscious, heavy bleeding, heart attack, trapped with water rising, people inside a fire, trapped under a collapse, electric shock, labour |
+| 🟠 High | injured but conscious, trapped but safe for now, water entering the house, fire with no one inside, snake bite, missing person, elderly / child / disabled person alone, accident |
+| 🟡 Medium | need food, water or medicine; minor injury; stuck at home but safe; fallen tree with no one hurt; **unclear message** ("Help is being arranged") |
+| 🟢 Low | only asking for information, or already safe |
+
+5 or more people, a child, an elderly person, a pregnant woman or a disabled person → **one level up** (never above Critical).
+If the AI says "low" but the keyword rules see a real emergency, the rules' priority is used.
+The dashboard sorts Critical → High → Medium → Low, newest first.
+
+**Empty SOS:** if there is no message and no quick button, the priority is set to **medium** and the
+dashboard card shows **"📞 No details – call back"**. Unclear messages are never marked low.
 
 ## Follow-up questions + live status (victim's phone)
 
@@ -53,7 +71,10 @@ After "Send SOS":
 
 - The phone calls **`/api/followup`** (Gemini → Groq → fixed questions, same keys as `/api/triage`).
   It returns **at most 2** short questions in Tamil (with English below), only about missing information:
-  how many people, anyone injured, water level, a nearby landmark (asked first when there is no GPS).
+  chosen for the kind of emergency – fire: "is everyone out?"; collapse / landslide: "can you get out?";
+  medical, shock, snake bite: "is the person breathing and awake?"; flood: water level; missing person: "where
+  last seen?"; food / medicine: "what do you need most?"; plus people count, injuries, age, and a nearby landmark
+  (asked first when there is no GPS).
 - Questions are **read aloud in Tamil** (browser `speechSynthesis`, `ta-IN`) when the phone has a Tamil voice;
   otherwise they are only shown.
 - The person answers by **tapping a quick answer**, **speaking** (Tamil mic) or **typing**, or taps **Skip**.

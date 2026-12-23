@@ -21,7 +21,10 @@ const PRIORITY = {
   low: { rank: 3, en: 'Low', ta: 'குறைவு' },
   unknown: { rank: 4, en: 'Unknown', ta: 'தெரியவில்லை' }
 }
-const prio = (p) => (PRIORITY[p] ? p : 'unknown')
+const prio = (p) => {
+  const k = String(p || '').toLowerCase()
+  return PRIORITY[k] ? k : 'unknown'
+}
 
 
 const STATUS = {

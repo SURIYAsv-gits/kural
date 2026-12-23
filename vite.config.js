@@ -13,8 +13,12 @@ function localApi() {
       server.middlewares.use('/api', async (req, res, next) => {
         const name = (req.url || '').split('?')[0].replace(/^\/+|\/+$/g, '')
         if (!LOCAL_API.includes(name)) return next()
-        const mod = await server.ssrLoadModule(`/api/${name}.js`)
-        return mod.default(req, res)
+        try {
+          const mod = await server.ssrLoadModule(`/api/${name}.js`)
+          return await mod.default(req, res)
+        } catch (e) {
+          return next(e) // a broken /api file must not stop the dev server
+        }
       })
     }
   }
