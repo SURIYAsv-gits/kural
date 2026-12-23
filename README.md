@@ -14,6 +14,8 @@ On the main screen (`/`) a person can:
 1. **Press the big red SOS button.** The app gets their GPS location and shows it.
 2. **Speak in Tamil.** The microphone button turns Tamil speech into text (browser Web Speech API, language `ta-IN`).
    If the browser cannot do voice, there is a text box to type in.
+   Words appear live; it stops by itself after about 2 seconds of silence, and Stop works at once.
+   Offline it says "Voice needs internet. Please type your message."
 3. **Tap quick buttons:** Water rising, Injury, Elderly, Child, Need food (more than one is allowed).
 4. **Set how many people** need help with the − and + buttons.
 5. **Press "Send SOS".** The SOS is sent to **Firebase Firestore** (collection `sos`) so the control room
@@ -110,6 +112,10 @@ npm run test:rules
 - Laptop: map left, list right. Phone: map on top, list below.
 
 Officers must log in (see "Security + login" above).
+
+**Addresses:** each card and map pin popup shows a readable address (e.g. "Gandhi Nagar, Erode, Tamil Nadu")
+from free OpenStreetMap Nominatim reverse geocoding – max 1 request per second, cached in the browser,
+"Finding address…" while loading, coordinates if it fails. Shown on the dashboard only, never saved to Firestore.
 
 All labels are in Tamil, with small English text under them.
 
@@ -232,6 +238,7 @@ src/phone.js          Indian phone number check
 firebase.json         emulator config (for rules tests)
 shared/triageRules.js Tamil/Tanglish/English keyword rules
 shared/sms.js         SMS text build/parse, sms: link, short SOS id
+src/geocode.js        dashboard addresses (Nominatim, 1 request/s queue + cache)
 src/styles.css        design (red #F0461E, navy #0F1A2A)
 ```
 

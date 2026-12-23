@@ -97,3 +97,13 @@ test('sms link for Android and iPhone', () => {
   assert.equal(smsLink('9876543210', 'hi', 'iPhone OS'), 'sms:+919876543210&body=hi')
   assert.equal(smsLink('', 'hi', 'Android'), 'sms:?body=hi')
 })
+
+test('emoji messages never break the SMS text or link', () => {
+  for (let pad = 0; pad < 6; pad++) {
+    const t = buildSmsText({ ...sos, message: 'A'.repeat(pad) + '💧'.repeat(100) })
+    assert.ok(t.length <= 160)
+    assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(t), 'no half emoji')
+    assert.doesNotThrow(() => smsLink('', t, 'Android'))
+  }
+  assert.doesNotThrow(() => smsLink('', 'bad \uD83D end', 'Android'))
+})

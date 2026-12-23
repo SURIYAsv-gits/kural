@@ -16,7 +16,8 @@ const CRITICAL = [
   'fainted', 'chest pain', 'heart attack', 'drown', 'dying', 'dead', 'labour', 'labor pain',
   'seizure', 'fits', 'trapped', 'stuck on roof', 'on the roof', 'electric shock', 'snake bite',
   // water level answers
-  'மார்பு அளவு', 'கழுத்து', 'தலைக்கு மேல்', 'chest level', 'neck level', 'above head'
+  'மார்பு அளவு', 'கழுத்து', 'தலைக்கு மேல்', 'chest level', 'neck level', 'above head',
+  'kazhuthu', 'kaluthu', 'neck deep', 'up to neck', 'on roof', 'rooftop', 'roof top', 'koorai'
 ]
 
 const HIGH = [
@@ -32,7 +33,10 @@ const HIGH = [
   'water rising', 'flood', 'injur', 'hurt', 'fracture', 'broken', 'child', 'kid', 'infant', 'elderly',
   'old man', 'old woman', 'old lady', 'grandma', 'grandmother', 'grandfather', 'pregnant', 'disabled',
   'wheelchair', 'fever', 'house collapse', 'wall collapse', 'live wire', 'power line',
-  'இடுப்பு அளவு', 'முழங்கால் அளவு', 'waist level', 'knee level'
+  'இடுப்பு அளவு', 'முழங்கால் அளவு', 'waist level', 'knee level',
+  // water inside the house
+  'வீட்டுக்குள்', 'வீட்டுக்குள்ள', 'veetukulla', 'veetukkulla', 'water entering', 'water inside',
+  'water in house', 'water in the house', 'water coming in', 'water came in'
 ]
 
 const VULNERABLE = [

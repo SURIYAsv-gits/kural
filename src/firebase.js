@@ -16,6 +16,7 @@ import {
   serverTimestamp,
   updateDoc,
   arrayUnion,
+  getDocFromServer,
   connectFirestoreEmulator
 } from 'firebase/firestore'
 
@@ -54,7 +55,14 @@ const withTimeout = (p, ms) =>
  * Re-uses the saved user (works offline after the first visit).
  * Returns the user, or null if it is not possible right now (e.g. offline on first use).
  */
-export async function ensureVictimUser(timeoutMs = 8000) {
+let signingIn = null
+export function ensureVictimUser(timeoutMs = 8000) {
+  // one sign-in at a time: two parallel calls must not create two anonymous users
+  if (!signingIn) signingIn = ensureVictimUserOnce(timeoutMs).finally(() => (signingIn = null))
+  return signingIn
+}
+
+async function ensureVictimUserOnce(timeoutMs) {
   try {
     await withTimeout(auth.authStateReady(), timeoutMs)
   } catch {
@@ -114,7 +122,17 @@ export function saveSOS(sos, { onSent, onError } = {}) {
 
   setDoc(ref, data)
     .then(finish)
-    .catch((err) => {
+    .catch(async (err) => {
+      if (done) return
+      // Saved twice (e.g. the app was reopened while the first copy was uploading): the second
+      // write is refused, but the SOS is already on the server → treat it as received.
+      if (err && err.code === 'permission-denied') {
+        try {
+          if ((await getDocFromServer(ref)).exists()) return finish()
+        } catch {
+          /* not readable → real error */
+        }
+      }
       if (done) return
       done = true
       unsub()
@@ -124,6 +142,15 @@ export function saveSOS(sos, { onSent, onError } = {}) {
   return () => {
     done = true
     unsub()
+  }
+}
+
+/** true / false if the server has this SOS (null if it cannot be checked now). */
+export async function sosExistsOnServer(id) {
+  try {
+    return (await withTimeout(getDocFromServer(doc(db, 'sos', id)), 8000)).exists()
+  } catch {
+    return null
   }
 }
 

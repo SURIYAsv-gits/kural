@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { saveSOS, ensureVictimUser } from '../firebase.js'
+import { saveSOS, ensureVictimUser, sosExistsOnServer } from '../firebase.js'
 import { cleanPhone, isValidPhone } from '../phone.js'
 import { NEEDS } from '../needs.js'
 import { triageAfterSave } from '../triage.js'
@@ -172,7 +172,22 @@ export default function SOS() {
   // Reopened app with an SOS that could not be sent yet (no sign-in): try again.
   useEffect(() => {
     if (saved && saved.status === 'needs_auth') submit(saved)
-    return () => window.removeEventListener('online', retryRef.current)
+    // Reopened with a "queued" SOS: if the app was closed a moment after sending offline, the
+    // upload may have been lost. Once online, ask the server; if it doesn't have it, send again.
+    let stopped = false
+    const checkQueued = async () => {
+      if (stopped) return
+      if (!navigator.onLine) return window.addEventListener('online', onOnlineCheck, { once: true })
+      await ensureVictimUser()
+      if (!stopped && (await sosExistsOnServer(saved.id)) === false && !stopped) submit(saved)
+    }
+    const onOnlineCheck = () => setTimeout(checkQueued, 3000) // let Firebase's own queue go first
+    if (saved && saved.status === 'queued') setTimeout(checkQueued, 3000)
+    return () => {
+      stopped = true
+      window.removeEventListener('online', onOnlineCheck)
+      window.removeEventListener('online', retryRef.current)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

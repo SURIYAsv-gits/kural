@@ -11,6 +11,7 @@ import { fetchAITriage } from '../triage.js'
 import { triageByRules } from '../../shared/triageRules.js'
 import { NEEDS } from '../needs.js'
 import { TEAMS } from '../teams.js'
+import { useAddress, getAddress, requestAddress, subscribeAddresses, coordsText } from '../geocode.js'
 import './dashboard.css'
 
 const PRIORITY = {
@@ -155,6 +156,8 @@ function Dashboard({ user }) {
   const mapRef = useRef(null)
   const layerRef = useRef(null)
   const markersRef = useRef({})
+  const popupForRef = useRef(null) // docId whose pin popup the officer opened
+  const rebuildingRef = useRef(false)
 
   useEffect(() => {
     const map = L.map(mapEl.current, { zoomControl: true }).setView(TN_CENTER, 7)
@@ -176,7 +179,9 @@ function Dashboard({ user }) {
   useEffect(() => {
     const layer = layerRef.current
     if (!layer) return
+    rebuildingRef.current = true
     layer.clearLayers()
+    rebuildingRef.current = false
     markersRef.current = {}
     sorted.forEach((s) => {
       if (!s.location || typeof s.location.lat !== 'number') return
@@ -187,11 +192,30 @@ function Dashboard({ user }) {
         zIndexOffset: isSel ? 1000 : 0,
         title: `${PRIORITY[prio(s.priority)].en} · ${s.peopleCount || 1} people`
       })
-      m.on('click', () => setSelected(s.docId))
+      m.bindPopup(() => pinPopupHtml(s), { maxWidth: 260, autoPan: false })
+      m.on('click', () => {
+        popupForRef.current = s.docId
+        requestAddress(s.location.lat, s.location.lng)
+        setSelected(s.docId)
+      })
+      m.on('popupclose', () => {
+        if (!rebuildingRef.current && popupForRef.current === s.docId) popupForRef.current = null
+      })
       m.addTo(layer)
       markersRef.current[s.docId] = m
+      if (popupForRef.current === s.docId) m.openPopup() // keep it open when the list re-renders
     })
   }, [sorted, selected])
+
+  // an address arrived → refresh the open pin popup
+  useEffect(
+    () =>
+      subscribeAddresses(() => {
+        const m = popupForRef.current && markersRef.current[popupForRef.current]
+        if (m && m.isPopupOpen()) m.getPopup().update()
+      }),
+    []
+  )
 
   // scroll selected card into view
   useEffect(() => {
@@ -200,6 +224,7 @@ function Dashboard({ user }) {
   }, [selected])
 
   function focusCard(s) {
+    if (popupForRef.current !== s.docId) popupForRef.current = null
     setSelected(s.docId)
     if (s.location && mapRef.current) {
       mapRef.current.setView([s.location.lat, s.location.lng], Math.max(mapRef.current.getZoom(), 13))
@@ -527,6 +552,43 @@ function Stat({ k, n }) {
   )
 }
 
+const esc = (t) =>
+  String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+/** HTML for a map pin popup (Leaflet needs a string). The address comes from the cache. */
+function pinPopupHtml(s) {
+  const p = prio(s.priority)
+  const a = getAddress(s.location.lat, s.location.lng)
+  const addr =
+    !a || a.status === 'loading'
+      ? '<span class="pop-muted">Finding address…</span>'
+      : a.status === 'ok'
+      ? esc(a.text)
+      : esc(coordsText(s.location.lat, s.location.lng))
+  const n = s.peopleCount || 1
+  return `<div class="pin-pop"><b>${esc(PRIORITY[p].en)}</b> · ${n} ${n === 1 ? 'person' : 'people'}<br>📍 ${addr}${
+    s.message ? `<br><span class="pop-muted">“${esc(String(s.message).slice(0, 80))}”</span>` : ''
+  }</div>`
+}
+
+/** Readable address under the card header (dashboard only; never saved). */
+function AddressLine({ location }) {
+  const a = useAddress(location)
+  if (!a) return null
+  return (
+    <div className="addr" title={coordsText(location.lat, location.lng)}>
+      📍{' '}
+      {a.status === 'loading' ? (
+        <span className="addr-wait">Finding address…</span>
+      ) : a.status === 'ok' ? (
+        a.text
+      ) : (
+        <span className="addr-wait">{coordsText(location.lat, location.lng)}</span>
+      )}
+    </div>
+  )
+}
+
 function SOSCard({ s, now, selected, onSelect, dim }) {
   const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -599,6 +661,8 @@ function SOSCard({ s, now, selected, onSelect, dim }) {
           </a>
         )}
       </div>
+
+      {s.location && typeof s.location.lat === 'number' && <AddressLine location={s.location} />}
 
       {s.needs?.length > 0 && (
         <div className="chips">

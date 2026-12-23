@@ -42,7 +42,8 @@ export function buildSmsText(sos, max = SMS_MAX) {
   if (!msg) return head
   const room = max - head.length - 3 // " | "
   if (room < 8) return head
-  const text = msg.length > room ? msg.slice(0, room - 1).trimEnd() + '…' : msg
+  // never cut an emoji (surrogate pair) in half
+  const text = msg.length > room ? msg.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + '…' : msg
   return `${head} | ${text}`
 }
 
@@ -50,7 +51,9 @@ export function buildSmsText(sos, max = SMS_MAX) {
 export function smsLink(number, text, ua = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
   const to = normalizeSmsNumber(number)
   const sep = /iPhone|iPad|iPod|Macintosh/.test(ua) ? '&' : '?'
-  return `sms:${to}${sep}body=${encodeURIComponent(text)}`
+  // a broken (lone surrogate) character would make encodeURIComponent throw → replace it
+  const safe = String(text || '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+  return `sms:${to}${sep}body=${encodeURIComponent(safe)}`
 }
 
 /** "98765 43210" → "+919876543210"; keeps other formats (e.g. "+44…"); "" if empty. */

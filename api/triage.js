@@ -62,8 +62,9 @@ function userText(input) {
 /** Make sure the AI answer has the right shape; throw if it is unusable. */
 export function normalize(obj, input, source) {
   if (!obj || typeof obj !== 'object') throw new Error('bad_json')
-  const priority = String(obj.priority || '').toLowerCase().trim()
+  let priority = String(obj.priority || '').toLowerCase().trim()
   if (!PRIORITIES.includes(priority)) throw new Error('bad_priority')
+  if (priority === 'low') priority = 'medium' // an SOS is never "low
   let people = parseInt(obj.people, 10)
   if (!Number.isFinite(people) || people < 1 || people > 9999) people = input.peopleCount
   const vulnerable = Array.isArray(obj.vulnerable)

@@ -166,3 +166,14 @@
 .sms-preview span { width: 80px; flex-shrink: 0; color: var(--muted); }
 .sms-preview b { word-break: break-word; }
 .warn-text.small { font-size: 0.8rem; margin: 6px 0 0; color: #f5d27a; }
+
+/* addresses (OpenStreetMap Nominatim) */
+.addr { font-size: 0.85rem; margin: 2px 0 6px; color: #dfe7f2; }
+.addr-wait { color: var(--muted); font-style: italic; }
+.pin-pop { font-size: 0.85rem; line-height: 1.35; color: #0f1a2a; }
+.pin-pop .pop-muted { color: #5b6b80; }
+
+/* long words / no-space messages must wrap, never widen the page */
+.sos-card { min-width: 0; overflow-wrap: anywhere; }
+.pin-pop { overflow-wrap: anywhere; }
+.dash { overflow-x: clip; } /* the page must never scroll sideways on a phone */

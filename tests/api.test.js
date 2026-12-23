@@ -124,5 +124,18 @@ const lb = JSON.parse(last.body)
 check('11th request -> 429 friendly error', last.statusCode === 429 && lb.error.includes('wait a minute') && !!lb.error_ta && last.headers['Retry-After'])
 check('429 body has no keys', !last.body.includes('FAKE') && !last.body.includes('AQ.'))
 resetRateLimit()
+// demo phrases (keyword backup) + "never low"
+{
+  const { triageByRules } = await import('../shared/triageRules.js')
+  const { normalize } = await import('../api/triage.js')
+  const pr = (m) => triageByRules({ message: m, needs: [], peopleCount: 1, followUps: [] }).priority
+  check('rules: water inside house (Tamil) = high', pr('தண்ணீர் வீட்டுக்குள் வருகிறது') === 'high')
+  check('rules: water entering house = high', pr('water entering house') === 'high')
+  check('rules: thanni kazhuthu varai = critical', pr('thanni kazhuthu varai') === 'critical')
+  check('rules: we are on roof = critical', pr('we are on roof') === 'critical')
+  check('rules: need drinking water stays medium', pr('need drinking water') === 'medium')
+  check('AI "low" becomes medium', normalize({ priority: 'low', people: 1 }, { peopleCount: 1 }, 'gemini').priority === 'medium')
+}
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)
+
