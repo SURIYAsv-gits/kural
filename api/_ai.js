@@ -43,6 +43,13 @@ async function postJSON(url, headers, body, signal, fetchImpl) {
   }
 }
 
+const SAFETY_SETTINGS = [
+  'HARM_CATEGORY_DANGEROUS_CONTENT',
+  'HARM_CATEGORY_HARASSMENT',
+  'HARM_CATEGORY_HATE_SPEECH',
+  'HARM_CATEGORY_SEXUALLY_EXPLICIT'
+].map((category) => ({ category, threshold: 'BLOCK_ONLY_HIGH' }))
+
 async function callGemini(task, { fetchImpl, signal }) {
   const key = process.env.GEMINI_API_KEY
   if (!key) throw new ProviderError('no_key')
@@ -59,12 +66,16 @@ async function callGemini(task, { fetchImpl, signal }) {
             responseMimeType: 'application/json',
             responseSchema: task.geminiSchema,
             temperature: 0.1,
-            maxOutputTokens: 1024
-          }
+            maxOutputTokens: 2048
+          },
+          // Emergency text talks about blood, injuries, death, poison, fire …: the default
+          // filters can block it and return nothing. Block only clearly harmful content.
+          safetySettings: SAFETY_SETTINGS
         },
         signal,
         fetchImpl
       )
+      if (data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason === 'SAFETY') throw new ProviderError('blocked')
       const parts = data?.candidates?.[0]?.content?.parts || []
       const text = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('')
       if (!text) throw new ProviderError('empty')
@@ -88,7 +99,7 @@ async function callGroq(task, { fetchImpl, signal }) {
       { role: 'user', content: task.user }
     ],
     temperature: 0.1,
-    max_completion_tokens: 1024,
+    max_completion_tokens: 2048, // reasoning tokens count too: 1024 could leave an empty reply,
     response_format: { type: 'json_object' }
   }
   if (model.startsWith('openai/gpt-oss')) body.reasoning_effort = 'low'

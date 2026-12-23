@@ -147,7 +147,7 @@ function Dashboard({ user }) {
       const pa = PRIORITY[prio(a.priority)].rank
       const pb = PRIORITY[prio(b.priority)].rank
       if (pa !== pb) return pa - pb
-      return a.createdAtMs - b.createdAtMs // oldest waiting first
+      return (b.createdAtMs || 0) - (a.createdAtMs || 0) // newest first within the same priority
     })
   }, [visible, filter])
 

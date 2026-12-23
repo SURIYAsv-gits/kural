@@ -54,7 +54,7 @@
 .high, .pin-high, .badge-high { background: #ff8a1f; }
 .medium, .pin-medium, .badge-medium { background: #f5d32e; color: #1a1a1a; }
 .unknown, .pin-unknown, .badge-unknown { background: #8a96a8; }
-.rescued, .pin-rescued { background: var(--green); }
+.rescued, .pin-rescued { background: #3b82c4; } /* blue: green is Low priority */
 
 /* CSS map pins (teardrop) */
 .pin {
@@ -111,7 +111,7 @@
 .leaflet-container { font: inherit; }
 
 /* Part 4: AI triage */
-.low, .pin-low, .badge-low { background: #3b82c4; }
+.low, .pin-low, .badge-low { background: #2ecc71; color: #0f1a2a; }
 .ai { margin-top: 8px; padding: 8px 10px; background: rgba(255,255,255,0.05); border-left: 3px solid var(--red); border-radius: 6px; }
 .ai p { margin: 0; }
 .ai-en { font-weight: 700; font-size: 0.95rem; line-height: 1.35; }
@@ -177,3 +177,5 @@
 .sos-card { min-width: 0; overflow-wrap: anywhere; }
 .pin-pop { overflow-wrap: anywhere; }
 .dash { overflow-x: clip; } /* the page must never scroll sideways on a phone */
+/* readable text on the light badges (must come after .badge) */
+.badge.badge-medium, .badge.badge-low { color: #1a1a1a; }
